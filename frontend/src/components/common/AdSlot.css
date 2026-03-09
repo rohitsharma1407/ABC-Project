@@ -1,0 +1,9 @@
+.ad-slot-shell {
+  width: 100%;
+  min-height: 90px;
+  background: #fff;
+  border: 1px dashed #d1d5db;
+  border-radius: 10px;
+  padding: 0.4rem;
+  margin: 0.8rem 0;
+}

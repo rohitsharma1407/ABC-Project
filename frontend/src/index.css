@@ -1,0 +1,525 @@
+/* ==========================================
+   NEXTO - Ultra Modern Design System 2026
+   ========================================== */
+
+:root {
+  /* === Brand Colors === */
+  --brand-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --brand-primary: #667eea;
+  --brand-secondary: #764ba2;
+  --brand-hover: #5568d3;
+  --brand-light: #8b9bff;
+  
+  /* === Background === */
+  --bg-base: #f8f9fe;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-overlay: rgba(255, 255, 255, 0.98);
+  
+  /* === Text === */
+  --text-primary: #1a1d2e;
+  --text-secondary: #4a5568;
+  --text-tertiary: #a0aec0;
+  --text-inverse: #ffffff;
+  
+  /* === Borders === */
+  --border-subtle: rgba(226, 232, 240, 0.6);
+  --border-default: #e2e8f0;
+  --border-strong: #cbd5e0;
+  
+  /* === Shadows (Layered Elevation) === */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.06);
+  --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.15), 0 8px 16px rgba(0, 0, 0, 0.08);
+  
+  /* === Glassmorphism === */
+  --glass-bg: rgba(255, 255, 255, 0.85);
+  --glass-border: rgba(255, 255, 255, 0.25);
+  --glass-blur: 20px;
+  
+  /* === Spacing Scale === */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  
+  /* === Border Radius === */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+  
+  /* === Transitions === */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 350ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-bounce: 500ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  
+  /* === Typography === */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', sans-serif;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  
+  /* === Z-Index Scale === */
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-header: 1000;
+  --z-modal: 2000;
+}
+
+/* Mobile-specific CSS variable adjustments */
+@media (max-width: 768px) {
+  :root {
+    /* Adjust spacing for mobile */
+    --space-lg: 20px;
+    --space-xl: 28px;
+    --space-2xl: 40px;
+    
+    /* Adjust border radius for mobile */
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    
+    /* Adjust shadows for better mobile performance */
+    --shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.1);
+    --shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.12);
+  }
+}
+
+/* ==========================================
+   BASE RESET & GLOBAL STYLES
+   ========================================== */
+
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: var(--font-weight-normal);
+  line-height: 1.6;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch-friendly tap targets */
+@media (hover: none) and (pointer: coarse) {
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding-top: 70px;
+}
+
+@media (max-width: 768px) {
+  .page {
+    padding-top: 65px;
+  }
+}
+
+/* ==========================================
+   NEWS PANEL & CONTENT
+   ========================================== */
+
+.news-panel {
+  max-width: 1440px;
+  margin: var(--space-xl) auto;
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--bg-surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  transition: all var(--transition-base);
+}
+
+.news-panel:hover {
+  box-shadow: var(--shadow-lg);
+}
+
+.news-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-xl);
+  padding-bottom: var(--space-lg);
+  border-bottom: 2px solid var(--border-subtle);
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+
+.news-panel-head h2 {
+  font-size: 28px;
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.news-panel-head a {
+  color: var(--brand-primary);
+  text-decoration: none;
+  font-weight: var(--font-weight-semibold);
+  font-size: 15px;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  transition: all var(--transition-base);
+}
+
+.news-panel-head a:hover {
+  color: var(--brand-secondary);
+  background: rgba(102, 126, 234, 0.08);
+  transform: translateX(4px);
+}
+
+.news-list {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.news-card {
+  padding: var(--space-lg);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(248, 249, 254, 0.9) 100%);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  transition: all var(--transition-base);
+  box-shadow: var(--shadow-xs);
+}
+
+.news-card:hover {
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-4px);
+  border-color: var(--brand-light);
+}
+
+.news-card h3 {
+  margin: var(--space-sm) 0 var(--space-md);
+  font-size: 20px;
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.news-card p {
+  margin: var(--space-sm) 0;
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.category {
+  display: inline-block;
+  padding: 6px 14px;
+  background: var(--brand-gradient);
+  color: var(--text-inverse);
+  font-size: 11px;
+  font-weight: var(--font-weight-bold);
+  border-radius: var(--radius-full);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.error {
+  color: #e53e3e;
+  font-weight: var(--font-weight-semibold);
+  padding: var(--space-md);
+  background: rgba(229, 62, 62, 0.08);
+  border-radius: var(--radius-md);
+  border-left: 4px solid #e53e3e;
+}
+
+/* ==========================================
+   MOBILE RESPONSIVE (≤ 768px)
+   ========================================== */
+
+@media (max-width: 768px) {
+  /* === Mobile News Panel === */
+  .news-panel {
+    margin: var(--space-lg) var(--space-md);
+    padding: var(--space-xl) var(--space-lg);
+    border-radius: var(--radius-xl);
+  }
+
+  .news-panel-head {
+    margin-bottom: var(--space-lg);
+    padding-bottom: var(--space-md);
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .news-panel-head h2 {
+    font-size: 24px;
+  }
+
+  .news-panel-head a {
+    font-size: 14px;
+  }
+
+  .news-card {
+    padding: var(--space-lg);
+  }
+
+  .news-card h3 {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  .news-panel {
+    margin: var(--space-md);
+    padding: var(--space-lg) var(--space-md);
+    border-radius: var(--radius-lg);
+  }
+
+  .news-panel-head h2 {
+    font-size: 20px;
+  }
+
+  .news-card {
+    padding: var(--space-md);
+  }
+
+  .news-card h3 {
+    font-size: 16px;
+  }
+
+  .news-card p {
+    font-size: 14px;
+  }
+}
+
+/* ==========================================
+   ACCESSIBILITY & ENHANCEMENTS
+   ========================================== */
+
+/* === Focus Styles === */
+*:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline-offset: 2px;
+}
+
+/* === Reduced Motion === */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* === High Contrast Mode === */
+@media (prefers-contrast: high) {
+  :root {
+    --border-default: #000000;
+    --border-subtle: #666666;
+  }
+}
+
+/* === Selection Styling === */
+::selection {
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+}
+
+::-moz-selection {
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+}
+
+/* === Scrollbar Styling (Webkit) === */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-base);
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--brand-primary) 0%, var(--brand-secondary) 100%);
+  border-radius: var(--radius-full);
+  border: 3px solid var(--bg-base);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--brand-hover) 0%, var(--brand-primary) 100%);
+}
+
+/* Mobile scrollbar adjustments */
+@media (max-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid var(--bg-base);
+  }
+}
+
+/* === Loading State Skeleton === */
+@keyframes shimmer {
+  0% {
+    background-position: -1000px 0;
+  }
+  100% {
+    background-position: 1000px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-base) 0%, var(--bg-surface) 50%, var(--bg-base) 100%);
+  background-size: 1000px 100%;
+  animation: shimmer 2s infinite linear;
+}
+
+/* ==========================================
+   MODERN ENHANCEMENTS
+   ========================================== */
+
+/* === Smooth Scroll Progress Indicator === */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--brand-gradient);
+  transform-origin: 0%;
+  z-index: calc(var(--z-header) + 1);
+}
+
+/* === Print Styles === */
+@media print {
+  .site-header,
+  .site-footer,
+  .search-wrap,
+  .icon-btn,
+  .menu-toggle,
+  .search-toggle {
+    display: none !important;
+  }
+
+  .page {
+    padding-top: 0;
+  }
+
+  .news-card {
+    page-break-inside: avoid;
+  }
+}
+
+/* === Dark Mode Support (Future Ready) === */
+@media (prefers-color-scheme: dark) {
+  /* Uncomment when dark mode is needed */
+  /*
+  :root {
+    --bg-base: #0f1419;
+    --bg-surface: #1a1f2e;
+    --bg-elevated: #252b3b;
+    --text-primary: #e2e8f0;
+    --text-secondary: #a0aec0;
+    --text-tertiary: #718096;
+    --border-subtle: rgba(255, 255, 255, 0.1);
+    --border-default: rgba(255, 255, 255, 0.15);
+  }
+  */
+}
+
+/* === Mobile Performance Optimizations === */
+@media (max-width: 768px) {
+  /* Improve scroll performance on mobile */
+  * {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Optimize animations for mobile */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /* Touch-friendly focus states */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 3px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  /* Prevent text selection on tap */
+  .nav-item > label,
+  .back-btn,
+  .action-btn,
+  .menu-toggle,
+  .search-toggle {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Smooth font rendering on mobile */
+  body {
+    text-rendering: optimizeSpeed;
+  }
+
+  /* Better scrollbar on iOS */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

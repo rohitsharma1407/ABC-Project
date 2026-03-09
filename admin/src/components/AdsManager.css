@@ -1,0 +1,144 @@
+.ads-manager {
+  display: grid;
+  gap: 1rem;
+}
+
+.ads-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ads-head h2 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.ads-head p {
+  margin: 0.35rem 0 0;
+  color: #6b7280;
+}
+
+.ads-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.8rem;
+}
+
+.ads-stat-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.ads-stat-card strong {
+  display: block;
+  font-size: 1.2rem;
+}
+
+.ads-stat-card span {
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.ads-form {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 1rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.ads-form h3 {
+  margin: 0.25rem 0;
+}
+
+.ads-global-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr);
+  gap: 0.75rem;
+}
+
+.ads-form label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.ads-form input,
+.ads-form select {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+}
+
+.ads-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.toggle-item {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.toggle-item input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.placements-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.placement-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.8rem;
+  background: #fafafa;
+}
+
+.placement-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 0.6rem;
+}
+
+.placement-top h4 {
+  margin: 0;
+}
+
+.placement-key {
+  margin: 0.15rem 0 0;
+  color: #6b7280;
+  font-size: 0.82rem;
+}
+
+.placement-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.ads-loading,
+.ads-error {
+  margin: 0;
+}
+
+.ads-error {
+  color: #dc2626;
+}
