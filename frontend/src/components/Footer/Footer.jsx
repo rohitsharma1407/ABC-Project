@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import './Footer.css';
+import { API_BASE_URL } from '../../config/api';
 
-const API_BASE = 'http://localhost:5000';
 
 const DEFAULT_FOOTER_SECTIONS = [
   {
@@ -36,21 +36,46 @@ const DEFAULT_FOOTER_SECTIONS = [
   },
 ];
 
-const Footer = ({ onOpenPage }) => {
+function toSlug(path) {
+  const raw = String(path || '').trim();
+
+  if (!raw || raw === '#' || raw === '/') {
+    return '';
+  }
+
+  const withoutQuery = raw.split('?')[0].split('#')[0];
+  const withoutOrigin = withoutQuery.replace(/^https?:\/\/[^/]+/i, '');
+  return withoutOrigin.replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+const Footer = ({ onOpenPage, onOpenPost, onBackToHome }) => {
   const currentYear = new Date().getFullYear();
   const [footerSections, setFooterSections] = useState(DEFAULT_FOOTER_SECTIONS);
+  const [siteSettings, setSiteSettings] = useState({
+    siteName: 'NEXTO',
+    footerTagline:
+      'Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams with expert guidance and comprehensive resources.',
+    newsletterEnabled: true,
+    newsletterTitle: 'Stay Updated',
+    newsletterPlaceholder: 'Enter your email',
+    newsletterButtonText: 'Subscribe',
+  });
 
   useEffect(() => {
     async function loadFooterSections() {
       try {
-        const response = await fetch(`${API_BASE}/api/footer`);
-        const contentType = response.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
+        const [footerResponse, settingsResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/footer`),
+          fetch(`${API_BASE_URL}/site-settings`),
+        ]);
+
+        const footerContentType = footerResponse.headers.get('content-type') || '';
+        if (!footerContentType.includes('application/json')) {
           return;
         }
 
-        const result = await response.json();
-        if (!response.ok || !result.success) {
+        const result = await footerResponse.json();
+        if (!footerResponse.ok || !result.success) {
           return;
         }
 
@@ -67,6 +92,17 @@ const Footer = ({ onOpenPage }) => {
               url: String(item?.url || "").trim(),
             })),
           );
+        }
+
+        const settingsContentType = settingsResponse.headers.get('content-type') || '';
+        if (settingsContentType.includes('application/json')) {
+          const settingsResult = await settingsResponse.json();
+          if (settingsResponse.ok && settingsResult.success && settingsResult.data) {
+            setSiteSettings((prev) => ({
+              ...prev,
+              ...settingsResult.data,
+            }));
+          }
         }
       } catch (_error) {
         // Keep static footer when API is unavailable.
@@ -153,26 +189,28 @@ const Footer = ({ onOpenPage }) => {
         <div className="footer-grid">
           {/* Brand Section */}
           <div className="footer-brand">
-            <h2 className="footer-logo">NEXTO</h2>
+            <h2 className="footer-logo">{siteSettings.siteName || 'NEXTO'}</h2>
             <p className="footer-tagline">
-              Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams with expert guidance and comprehensive resources.
+              {siteSettings.footerTagline}
             </p>
             
             {/* Newsletter */}
+            {siteSettings.newsletterEnabled ? (
             <div className="newsletter">
-              <h3 className="newsletter-title">Stay Updated</h3>
+              <h3 className="newsletter-title">{siteSettings.newsletterTitle || 'Stay Updated'}</h3>
               <form className="newsletter-form">
                 <input 
                   type="email" 
-                  placeholder="Enter your email" 
+                  placeholder={siteSettings.newsletterPlaceholder || 'Enter your email'} 
                   className="newsletter-input"
                   required
                 />
                 <button type="submit" className="newsletter-btn">
-                  Subscribe
+                  {siteSettings.newsletterButtonText || 'Subscribe'}
                 </button>
               </form>
             </div>
+            ) : null}
           </div>
 
           {footerSections.map((section) => (
@@ -181,12 +219,35 @@ const Footer = ({ onOpenPage }) => {
               <ul className="footer-links">
                 {(section.links || []).map((link) => (
                   <li key={`${section.id || section.title}-${link.id || link.path}`}>
-                    <a 
+                    <a
                       href={link.path}
                       onClick={(e) => {
+                        const safePath = String(link.path || '').trim();
+                        const isExternal = /^https?:\/\//i.test(safePath);
+
+                        if (isExternal) {
+                          return;
+                        }
+
                         e.preventDefault();
-                        const slug = link.path.startsWith('/') ? link.path.substring(1) : link.path;
-                        if (onOpenPage && slug && slug !== '#' && slug !== '') {
+
+                        const slug = toSlug(safePath);
+                        if (!slug) {
+                          if (onBackToHome) {
+                            onBackToHome();
+                          }
+                          return;
+                        }
+
+                        if (slug.startsWith('news/')) {
+                          const postSlug = slug.slice('news/'.length).trim();
+                          if (postSlug && onOpenPost) {
+                            onOpenPost(postSlug);
+                          }
+                          return;
+                        }
+
+                        if (onOpenPage) {
                           onOpenPage(slug);
                         }
                       }}

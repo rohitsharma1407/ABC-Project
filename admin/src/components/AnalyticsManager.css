@@ -1,0 +1,83 @@
+.analytics-manager {
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  padding: 1.25rem;
+}
+
+.analytics-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.analytics-head h2 {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.analytics-head p {
+  margin: 0.35rem 0 0;
+  color: var(--text-secondary);
+}
+
+.analytics-loading,
+.analytics-error {
+  margin: 0.5rem 0;
+  color: var(--text-secondary);
+}
+
+.analytics-error {
+  color: var(--danger-color);
+}
+
+.analytics-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.analytics-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.analytics-card span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.analytics-card strong {
+  color: var(--text-primary);
+  font-size: 1.4rem;
+}
+
+.analytics-tables-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.analytics-table-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 0.75rem;
+}
+
+.analytics-table-card h3 {
+  margin: 0 0 0.6rem;
+  color: var(--text-primary);
+}
+
+@media (max-width: 900px) {
+  .analytics-tables-grid {
+    grid-template-columns: 1fr;
+  }
+}

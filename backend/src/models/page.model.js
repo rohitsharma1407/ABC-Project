@@ -1,5 +1,32 @@
 import mongoose from "mongoose";
 
+const landingFaqSchema = new mongoose.Schema(
+  {
+    question: { type: String, default: "", trim: true },
+    answer: { type: String, default: "", trim: true },
+  },
+  { _id: false },
+);
+
+const landingConfigSchema = new mongoose.Schema(
+  {
+    examKey: { type: String, default: "", trim: true },
+    examName: { type: String, default: "", trim: true },
+    stateKey: { type: String, default: "", trim: true },
+    stateName: { type: String, default: "", trim: true },
+    categoryKey: { type: String, default: "", trim: true },
+    categoryName: { type: String, default: "", trim: true },
+    year: { type: Number, default: null },
+    statusType: { type: String, default: "", trim: true },
+    statusLabel: { type: String, default: "", trim: true },
+    statusNote: { type: String, default: "", trim: true },
+    primaryDate: { type: Date, default: null },
+    ctaLabel: { type: String, default: "", trim: true },
+    faqItems: { type: [landingFaqSchema], default: [] },
+  },
+  { _id: false },
+);
+
 const pageSchema = new mongoose.Schema(
   {
     id: { type: Number, unique: true, index: true },
@@ -17,6 +44,9 @@ const pageSchema = new mongoose.Schema(
     seoTitle: { type: String, default: "" },
     seoDescription: { type: String, default: "" },
     seoKeywords: { type: String, default: "" },
+    viewCount: { type: Number, default: 0, min: 0 },
+    hubClickCount: { type: Number, default: 0, min: 0 },
+    landingConfig: { type: landingConfigSchema, default: null },
     publishedAt: { type: Date, default: null },
   },
   { timestamps: true, versionKey: false },

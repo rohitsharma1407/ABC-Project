@@ -2,8 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import './Page.css';
 import '../common/DetailCommon.css';
 import AdSlot from '../common/AdSlot';
-
-const API_BASE_URL = 'http://localhost:5000/api';
+import { applyNoIndexSeo, applySeo } from '../../utils/seo';
+import { API_BASE_URL } from '../../config/api';
 
 function normalizePageContent(html) {
   const raw = String(html || '');
@@ -132,6 +132,49 @@ function fillWithFallback(rankedItems, maxItems, idSelector) {
   return selected;
 }
 
+function formatLandingStatus(config) {
+  if (!config) {
+    return '';
+  }
+
+  const targetDate = config.primaryDate ? new Date(config.primaryDate) : null;
+  const targetTime = targetDate?.getTime();
+
+  if (config.statusType === 'expected' && targetTime && !Number.isNaN(targetTime)) {
+    const diffDays = Math.max(0, Math.ceil((targetTime - Date.now()) / (1000 * 60 * 60 * 24)));
+    return diffDays <= 1
+      ? `${config.categoryName || 'Update'} expected within 24 hours`
+      : `${config.categoryName || 'Update'} expected in ${diffDays} days`;
+  }
+
+  if (config.statusType === 'released') {
+    return config.statusLabel || `${config.categoryName || 'Update'} released`;
+  }
+
+  return config.statusNote || config.statusLabel || '';
+}
+
+function formatLandingDate(value) {
+  if (!value) {
+    return '';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function getLandingActionTarget() {
+  return document.querySelector('.landing-faq-section') || document.querySelector('.page-body');
+}
+
 const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
   const [page, setPage] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -140,11 +183,13 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [activeHeading, setActiveHeading] = useState('');
   const [showShareMenu, setShowShareMenu] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState('');
   const [headings, setHeadings] = useState([]);
   const [relatedPages, setRelatedPages] = useState([]);
   const [relatedPosts, setRelatedPosts] = useState([]);
   const [latestNews, setLatestNews] = useState([]);
   const contentRef = useRef(null);
+  const shareMenuRef = useRef(null);
 
   useEffect(() => {
     fetchPage();
@@ -193,9 +238,71 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
     }
   }, [page]);
 
+  useEffect(() => {
+    if (!headings.length) {
+      setActiveHeading('');
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+
+        if (visible[0]?.target?.id) {
+          setActiveHeading(visible[0].target.id);
+        }
+      },
+      {
+        root: null,
+        rootMargin: '-20% 0px -60% 0px',
+        threshold: [0.15, 0.35, 0.6],
+      },
+    );
+
+    headings.forEach((heading) => {
+      const element = document.getElementById(heading.id);
+      if (element) {
+        observer.observe(element);
+      }
+    });
+
+    return () => observer.disconnect();
+  }, [headings]);
+
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(event.target)) {
+        setShowShareMenu(false);
+      }
+    }
+
+    if (showShareMenu) {
+      document.addEventListener('mousedown', handleOutsideClick);
+      return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }
+
+    return undefined;
+  }, [showShareMenu]);
+
+  useEffect(() => {
+    if (!shareFeedback) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => setShareFeedback(''), 2200);
+    return () => window.clearTimeout(timer);
+  }, [shareFeedback]);
+
   // Scroll to top function
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLandingCta = () => {
+    const target = getLandingActionTarget();
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   // Share functionality
@@ -213,7 +320,7 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
 
     if (platform === 'copy') {
       navigator.clipboard.writeText(shareUrl);
-      alert('Link copied to clipboard!');
+      setShareFeedback('Link copied');
       setShowShareMenu(false);
     } else {
       window.open(urls[platform], '_blank', 'width=600,height=400');
@@ -292,20 +399,96 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
 
         setPage(normalizedPage);
         loadRelatedContent(normalizedPage);
-        // Update page title for SEO
-        if (data.data.seoTitle) {
-          document.title = data.data.seoTitle;
-        }
-        // Update meta description for SEO
-        let metaDescription = document.querySelector('meta[name="description"]');
-        if (!metaDescription) {
-          metaDescription = document.createElement('meta');
-          metaDescription.name = 'description';
-          document.head.appendChild(metaDescription);
-        }
-        if (data.data.seoDescription) {
-          metaDescription.content = data.data.seoDescription;
-        }
+
+        fetch(`${API_BASE_URL}/pages/view/${data.data.slug}/track`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        }).catch(() => {
+          // Ignore analytics tracking failures.
+        });
+
+        const seoDescription =
+          data.data.seoDescription ||
+          data.data.description ||
+          String(normalizedPage.content || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+
+        applySeo({
+          title: data.data.seoTitle || data.data.title,
+          description: seoDescription,
+          image: data.data.coverImage || `${window.location.origin}/img/logo.png`,
+          url: window.location.href,
+          type: 'article',
+          noIndex: data.data.status !== 'published',
+          schema: {
+            webpage: {
+              '@context': 'https://schema.org',
+              '@type': 'WebPage',
+              name: data.data.seoTitle || data.data.title,
+              description: seoDescription,
+              url: window.location.href,
+              primaryImageOfPage: data.data.coverImage || `${window.location.origin}/img/logo.png`,
+            },
+            article: {
+              '@context': 'https://schema.org',
+              '@type': 'Article',
+              headline: data.data.seoTitle || data.data.title,
+              description: seoDescription,
+              image: [data.data.coverImage || `${window.location.origin}/img/logo.png`],
+              datePublished: data.data.publishedAt || data.data.createdAt || undefined,
+              dateModified: data.data.updatedAt || data.data.publishedAt || data.data.createdAt || undefined,
+              author: {
+                '@type': 'Organization',
+                name: 'NEXTO Editorial Team',
+              },
+              publisher: {
+                '@type': 'Organization',
+                name: 'NEXTO',
+                logo: {
+                  '@type': 'ImageObject',
+                  url: `${window.location.origin}/img/logo.png`,
+                },
+              },
+              mainEntityOfPage: {
+                '@type': 'WebPage',
+                '@id': window.location.href,
+              },
+            },
+            breadcrumb: {
+              '@context': 'https://schema.org',
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                {
+                  '@type': 'ListItem',
+                  position: 1,
+                  name: 'Home',
+                  item: `${window.location.origin}/`,
+                },
+                {
+                  '@type': 'ListItem',
+                  position: 2,
+                  name: data.data.title,
+                  item: window.location.href,
+                },
+              ],
+            },
+            faq: Array.isArray(data.data.landingConfig?.faqItems) && data.data.landingConfig.faqItems.length > 0
+              ? {
+                  '@context': 'https://schema.org',
+                  '@type': 'FAQPage',
+                  mainEntity: data.data.landingConfig.faqItems.map((item) => ({
+                    '@type': 'Question',
+                    name: item.question,
+                    acceptedAnswer: {
+                      '@type': 'Answer',
+                      text: item.answer,
+                    },
+                  })),
+                }
+              : null,
+          },
+        });
       } else {
         setPage(null);
         setRelatedPages([]);
@@ -323,6 +506,19 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+
+    if (error || !page) {
+      applyNoIndexSeo({
+        title: 'Page Not Found - NEXTO',
+        description: error || 'The requested page could not be found.',
+      });
+    }
+  }, [loading, error, page]);
 
   if (loading) {
     return (
@@ -372,7 +568,7 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
             </svg>
           </button>
           
-          <div className="share-menu-wrapper">
+          <div className="share-menu-wrapper" ref={shareMenuRef}>
             <button 
               className="action-btn" 
               onClick={() => setShowShareMenu(!showShareMenu)}
@@ -425,6 +621,8 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
           </div>
         </div>
       </div>
+
+      {shareFeedback ? <p className="page-share-feedback">{shareFeedback}</p> : null}
       {page.coverImage && (
         <div className="page-cover">
           <img src={page.coverImage} alt={page.title} />
@@ -434,25 +632,48 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
 
       <div className="page-layout">
         {/* Table of Contents - Desktop */}
-        {headings.length > 0 && (
+        {(headings.length > 0 || page.landingConfig) && (
           <aside className="table-of-contents">
             <div className="toc-sticky">
-              <h3>Table of Contents</h3>
-              <nav>
-                {headings.map((heading) => (
-                  <a
-                    key={heading.id}
-                    href={`#${heading.id}`}
-                    className={`toc-link ${heading.level} ${activeHeading === heading.id ? 'active' : ''}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      document.getElementById(heading.id)?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                  >
-                    {heading.text}
-                  </a>
-                ))}
-              </nav>
+              {page.landingConfig ? (
+                <section className="landing-urgency-sidebar">
+                  <span className={`landing-urgency-badge ${page.landingConfig.statusType || 'live'}`}>
+                    {page.landingConfig.statusLabel || 'Live update'}
+                  </span>
+                  <strong>{formatLandingStatus(page.landingConfig)}</strong>
+                  {page.landingConfig.statusNote ? <p>{page.landingConfig.statusNote}</p> : null}
+                  {page.landingConfig.primaryDate ? (
+                    <div className="landing-urgency-date is-sidebar">
+                      <span>Primary timeline</span>
+                      <strong>{formatLandingDate(page.landingConfig.primaryDate)}</strong>
+                    </div>
+                  ) : null}
+                  <button type="button" className="landing-urgency-action" onClick={handleLandingCta}>
+                    {page.landingConfig.ctaLabel || 'Open update'}
+                  </button>
+                </section>
+              ) : null}
+
+              {headings.length > 0 ? (
+                <>
+                  <h3>Table of Contents</h3>
+                  <nav>
+                    {headings.map((heading) => (
+                      <a
+                        key={heading.id}
+                        href={`#${heading.id}`}
+                        className={`toc-link ${heading.level} ${activeHeading === heading.id ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          document.getElementById(heading.id)?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                      >
+                        {heading.text}
+                      </a>
+                    ))}
+                  </nav>
+                </>
+              ) : null}
             </div>
           </aside>
         )}
@@ -476,6 +697,27 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
             {page.description && (
               <p className="page-description">{page.description}</p>
             )}
+
+            {page.landingConfig ? (
+              <div className="landing-urgency-widget">
+                <div className="landing-urgency-copy">
+                  <span className={`landing-urgency-badge ${page.landingConfig.statusType || 'live'}`}>
+                    {page.landingConfig.statusLabel || 'Live update'}
+                  </span>
+                  <strong>{formatLandingStatus(page.landingConfig)}</strong>
+                  {page.landingConfig.statusNote ? <p>{page.landingConfig.statusNote}</p> : null}
+                </div>
+                {page.landingConfig.primaryDate ? (
+                  <div className="landing-urgency-date">
+                    <span>Timeline</span>
+                    <strong>{formatLandingDate(page.landingConfig.primaryDate)}</strong>
+                  </div>
+                ) : null}
+                <button type="button" className="landing-urgency-action" onClick={handleLandingCta}>
+                  {page.landingConfig.ctaLabel || 'Open update'}
+                </button>
+              </div>
+            ) : null}
 
             <AdSlot placementKey="page_after_title" className="detail-ad-after-title" />
 
@@ -543,6 +785,20 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
             </div>
           )}
 
+          {Array.isArray(page.landingConfig?.faqItems) && page.landingConfig.faqItems.length > 0 ? (
+            <section className="landing-faq-section">
+              <h2 className="page-related-title">Frequently Asked Questions</h2>
+              <div className="landing-faq-list">
+                {page.landingConfig.faqItems.map((item, index) => (
+                  <details className="landing-faq-item" key={`${item.question}-${index}`}>
+                    <summary>{item.question}</summary>
+                    <p>{item.answer}</p>
+                  </details>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           {relatedPages.length > 0 && (
             <section className="page-related-section">
               <h2 className="page-related-title">Related Pages</h2>
@@ -583,7 +839,7 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
                       className="page-related-btn"
                       onClick={() => {
                         if (onOpenPost) {
-                          onOpenPost(item.id);
+                          onOpenPost(item.slug);
                         }
                       }}
                     >
@@ -609,7 +865,7 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
                       className="page-related-btn"
                       onClick={() => {
                         if (onOpenPost) {
-                          onOpenPost(item.id);
+                          onOpenPost(item.slug);
                         }
                       }}
                     >
@@ -622,6 +878,14 @@ const Page = ({ slug, onBack, onOpenPost, onOpenPage }) => {
           )}
         </article>
       </div>
+
+      {showScrollTop ? (
+        <button className="scroll-to-top" onClick={scrollToTop} aria-label="Scroll to top">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 15l-6-6-6 6" />
+          </svg>
+        </button>
+      ) : null}
 
       {/* Scroll to Top Button */}
       {showScrollTop && (

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { pageAPI } from '../services/api';
+import { showConfirmDialog } from '../utils/confirm';
+import { showErrorToast, showSuccessToast } from '../utils/toast';
 import './PageManager.css';
 
 const PageManager = ({ onCreateNew, onEditPage }) => {
@@ -28,16 +30,22 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
   };
 
   const handleDeletePage = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this page?')) {
+    const approved = await showConfirmDialog('Delete this page?', {
+      title: 'Delete Page',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      danger: true,
+    });
+    if (!approved) {
       return;
     }
 
     try {
       await pageAPI.delete(id);
-      alert('Page deleted successfully!');
+      showSuccessToast('Page deleted.');
       loadPages();
     } catch (err) {
-      alert(`Error: ${err.message}`);
+      showErrorToast(`Could not delete page: ${err.message}`);
     }
   };
 
@@ -54,12 +62,36 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
     return matchesSearch && matchesFilter;
   });
 
+  const landingPages = pages.filter((page) => {
+    const tags = Array.isArray(page.tags) ? page.tags.map((tag) => String(tag || '').toLowerCase()) : [];
+    return tags.includes('landing-page') || /-\d{4}$/.test(String(page.slug || ''));
+  });
+
+  const topLandingPages = [...landingPages]
+    .sort((a, b) => {
+      const byHubClicks = Number(b.hubClickCount || 0) - Number(a.hubClickCount || 0);
+      if (byHubClicks !== 0) {
+        return byHubClicks;
+      }
+
+      const byViews = Number(b.viewCount || 0) - Number(a.viewCount || 0);
+      if (byViews !== 0) {
+        return byViews;
+      }
+
+      return String(a.title || '').localeCompare(String(b.title || ''));
+    })
+    .slice(0, 10);
+
+  const totalLandingViews = landingPages.reduce((sum, page) => sum + Number(page.viewCount || 0), 0);
+  const totalHubClicks = landingPages.reduce((sum, page) => sum + Number(page.hubClickCount || 0), 0);
+
   return (
     <div className="page-manager">
       <div className="page-manager-header">
         <div>
           <h2>Pages Manager</h2>
-          <p>Create and manage all your site pages</p>
+          <p>Create, edit, and manage site pages.</p>
         </div>
         <button className="btn-primary" onClick={onCreateNew}>
           <svg viewBox="0 0 20 20" fill="currentColor">
@@ -82,6 +114,67 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
           <span className="stat-label">Drafts</span>
           <span className="stat-value">{pages.filter(p => p.status === 'draft').length}</span>
         </div>
+        <div className="stat-box accent-indigo">
+          <span className="stat-label">Landing Pages</span>
+          <span className="stat-value">{landingPages.length}</span>
+        </div>
+        <div className="stat-box accent-emerald">
+          <span className="stat-label">Hub Clicks</span>
+          <span className="stat-value">{totalHubClicks}</span>
+        </div>
+        <div className="stat-box accent-amber">
+          <span className="stat-label">Landing Views</span>
+          <span className="stat-value">{totalLandingViews}</span>
+        </div>
+      </div>
+
+      <div className="landing-performance-panel">
+        <div className="landing-performance-head">
+          <div>
+            <h3>Top Landing Page Performance</h3>
+            <p>Live leaderboard for homepage hub clicks and page views.</p>
+          </div>
+          <span className="landing-performance-badge">Top 10</span>
+        </div>
+
+        {topLandingPages.length === 0 ? (
+          <div className="landing-performance-empty">
+            Landing page analytics are not available yet.
+          </div>
+        ) : (
+          <div className="landing-performance-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Landing Page</th>
+                  <th>Hub Clicks</th>
+                  <th>Views</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topLandingPages.map((page, index) => (
+                  <tr key={page.id}>
+                    <td className="landing-title-cell">
+                      <span className="landing-rank">#{index + 1}</span>
+                      <div className="landing-title-wrap">
+                        <span className="page-title">{page.title}</span>
+                        <span className="landing-slug">/{page.slug}</span>
+                      </div>
+                    </td>
+                    <td>{Number(page.hubClickCount || 0)}</td>
+                    <td>{Number(page.viewCount || 0)}</td>
+                    <td>
+                      <span className={`status-badge ${page.status}`}>
+                        {page.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="manager-controls">
@@ -91,7 +184,7 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
           </svg>
           <input
             type="text"
-            placeholder="Search pages by title or slug..."
+            placeholder="Search by title or slug"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="search-input"
@@ -104,7 +197,7 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
             onChange={(e) => setFilterStatus(e.target.value)}
             className="filter-select"
           >
-            <option value="all">All Status</option>
+            <option value="all">All Statuses</option>
             <option value="published">Published</option>
             <option value="draft">Draft</option>
             <option value="archived">Archived</option>
@@ -133,7 +226,7 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
               <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
             <h3>No pages found</h3>
-            <p>{searchTerm || filterStatus !== 'all' ? 'Try adjusting your filters' : 'Create your first page to get started'}</p>
+            <p>{searchTerm || filterStatus !== 'all' ? 'Adjust filters and try again.' : 'Create your first page to start.'}</p>
             {!searchTerm && filterStatus === 'all' && (
               <button className="btn-primary" onClick={onCreateNew}>
                 Create Page
@@ -147,6 +240,8 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
                 <tr>
                   <th>Title</th>
                   <th>Slug</th>
+                  <th>Hub Clicks</th>
+                  <th>Views</th>
                   <th>Status</th>
                   <th>Type</th>
                   <th>Created</th>
@@ -160,6 +255,8 @@ const PageManager = ({ onCreateNew, onEditPage }) => {
                       <span className="page-title">{page.title}</span>
                     </td>
                     <td className="slug-cell">{page.slug}</td>
+                    <td>{Number(page.hubClickCount || 0)}</td>
+                    <td>{Number(page.viewCount || 0)}</td>
                     <td>
                       <span className={`status-badge ${page.status}`}>
                         {page.status}

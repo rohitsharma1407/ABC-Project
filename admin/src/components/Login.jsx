@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { authAPI } from '../services/api';
 import './Login.css';
 
 const Login = ({ onLogin }) => {
@@ -22,15 +23,22 @@ const Login = ({ onLogin }) => {
     setLoading(true);
     setError('');
 
-    // Simulate API call
-    setTimeout(() => {
-      if (formData.email === 'admin@nexto.com' && formData.password === 'admin123') {
-        onLogin('mock-jwt-token');
+    try {
+      const response = await authAPI.login({
+        email: formData.email,
+        password: formData.password,
+      });
+
+      if (response.success && response.data?.token) {
+        onLogin();
       } else {
         setError('Invalid email or password');
       }
+    } catch (apiError) {
+      setError(apiError.message || 'Login failed');
+    } finally {
       setLoading(false);
-    }, 1000);
+    }
   };
 
   return (
@@ -86,7 +94,7 @@ const Login = ({ onLogin }) => {
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
-                placeholder="admin@nexto.com"
+                placeholder="Enter your email"
                 required
               />
             </div>
@@ -130,9 +138,6 @@ const Login = ({ onLogin }) => {
           </button>
         </form>
 
-        <div className="login-footer">
-          <p>Demo credentials: admin@nexto.com / admin123</p>
-        </div>
       </div>
     </div>
   );

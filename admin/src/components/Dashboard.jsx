@@ -1,15 +1,24 @@
 import { useState, useEffect } from 'react';
 import { newsAPI } from '../services/api';
+import { showConfirmDialog } from '../utils/confirm';
+import { showErrorToast, showSuccessToast } from '../utils/toast';
 import NavigationManager from './NavigationManager';
 import FooterManager from './FooterManager';
 import PageManager from './PageManager';
 import AdsManager from './AdsManager';
+import SettingsManager from './SettingsManager';
+import CategoriesManager from './CategoriesManager';
+import CommentsManager from './CommentsManager';
+import UsersManager from './UsersManager';
+import AnalyticsManager from './AnalyticsManager';
 import './Dashboard.css';
 
 const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFooter, onNewPage, onEditPage }) => {
+  const PINNED_STORIES_LIMIT = 3;
   const [activeTab, setActiveTab] = useState('overview');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [posts, setPosts] = useState([]);
+  const [pinnedStoriesCount, setPinnedStoriesCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [statsData, setStatsData] = useState({
     totalPosts: 0,
@@ -26,7 +35,10 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
   const fetchPosts = async () => {
     try {
       setLoading(true);
-      const response = await newsAPI.getAll({ limit: 10 });
+      const [response, pinnedResponse] = await Promise.all([
+        newsAPI.getAll({ limit: 10 }),
+        newsAPI.getAll({ featured: true, limit: 1000 }),
+      ]);
       
       if (response.success) {
         setPosts(response.data);
@@ -39,6 +51,11 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
           totalComments: response.data.reduce((sum, post) => sum + (post.comments || 0), 0)
         }));
       }
+
+      if (pinnedResponse.success) {
+        const pinnedItems = Array.isArray(pinnedResponse.data) ? pinnedResponse.data : [];
+        setPinnedStoriesCount(pinnedItems.length);
+      }
     } catch (error) {
       console.error('Error fetching posts:', error);
     } finally {
@@ -47,17 +64,38 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
   };
 
   const handleDeletePost = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this post?')) {
+    const approved = await showConfirmDialog('Delete this post?', {
+      title: 'Delete Post',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      danger: true,
+    });
+    if (!approved) {
       return;
     }
 
     try {
       await newsAPI.delete(id);
-      alert('Post deleted successfully!');
+      showSuccessToast('Post deleted.');
       fetchPosts(); // Refresh the list
     } catch (error) {
       console.error('Error deleting post:', error);
-      alert('Failed to delete post. Please try again.');
+      showErrorToast('Could not delete post. Please try again.');
+    }
+  };
+
+  const handleTogglePinned = async (post) => {
+    try {
+      const response = await newsAPI.update(post.id, {
+        isFeatured: !post.isFeatured,
+      });
+
+      if (response?.success) {
+        fetchPosts();
+      }
+    } catch (error) {
+      console.error('Error toggling pinned status:', error);
+      showErrorToast('Could not update pinned status. Please try again.');
     }
   };
 
@@ -131,11 +169,11 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
     navigation: 'Navigation Manager',
     footer: 'Footer Pages Manager',
     ads: 'Google Ads Manager',
-    categories: 'Categories',
-    comments: 'Comments',
-    users: 'Users',
-    analytics: 'Analytics',
-    settings: 'Settings'
+    categories: 'Categories Manager',
+    comments: 'Comments Manager',
+    users: 'Users Manager',
+    analytics: 'Analytics Manager',
+    settings: 'Settings Manager'
   };
 
   const currentHeaderTitle = headerTitleMap[activeTab] || 'Dashboard';
@@ -232,7 +270,12 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
 
             <div className="content-section">
               <div className="section-header">
-                <h2>Recent Posts</h2>
+                <div className="section-title-group">
+                  <h2>Recent Posts</h2>
+                  <span className={`pinned-counter ${pinnedStoriesCount >= PINNED_STORIES_LIMIT ? 'full' : ''}`}>
+                    Pinned Stories {pinnedStoriesCount}/{PINNED_STORIES_LIMIT}
+                  </span>
+                </div>
                 <button className="btn-primary" onClick={onNewPost}>
                   <svg viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
@@ -253,7 +296,7 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
                       <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                     </svg>
                     <h3>No posts yet</h3>
-                    <p>Create your first post to get started</p>
+                    <p>Create your first post to get started.</p>
                     <button className="btn-primary" onClick={onNewPost}>
                       Create Post
                     </button>
@@ -266,6 +309,7 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
                         <th>Author</th>
                         <th>Category</th>
                         <th>Date</th>
+                        <th>Stories</th>
                         <th>Status</th>
                         <th>Actions</th>
                       </tr>
@@ -278,12 +322,26 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
                           <td>{post.category}</td>
                           <td className="text-secondary">{formatDate(post.createdAt)}</td>
                           <td>
+                            {post.isFeatured ? (
+                              <span className="featured-badge">Pinned</span>
+                            ) : (
+                              <span className="featured-badge muted">Normal</span>
+                            )}
+                          </td>
+                          <td>
                             <span className={`status-badge ${post.status}`}>
                               {post.status}
                             </span>
                           </td>
                           <td>
                             <div className="action-buttons">
+                              <button 
+                                className="btn-icon" 
+                                title={post.isFeatured ? 'Unpin from web stories' : 'Pin in web stories'}
+                                onClick={() => handleTogglePinned(post)}
+                              >
+                                {post.isFeatured ? '★' : '☆'}
+                              </button>
                               <button 
                                 className="btn-icon" 
                                 title="Edit"
@@ -376,7 +434,37 @@ const Dashboard = ({ onLogout, onNewPost, onEditPost, onNewNavigation, onNewFoot
           </div>
         )}
 
-        {!isOverviewOrPosts && activeTab !== 'navigation' && activeTab !== 'pages' && activeTab !== 'footer' && activeTab !== 'ads' ? (
+        {activeTab === 'settings' && (
+          <div className="content-section-wrapper">
+            <SettingsManager />
+          </div>
+        )}
+
+        {activeTab === 'categories' && (
+          <div className="content-section-wrapper">
+            <CategoriesManager />
+          </div>
+        )}
+
+        {activeTab === 'comments' && (
+          <div className="content-section-wrapper">
+            <CommentsManager />
+          </div>
+        )}
+
+        {activeTab === 'users' && (
+          <div className="content-section-wrapper">
+            <UsersManager />
+          </div>
+        )}
+
+        {activeTab === 'analytics' && (
+          <div className="content-section-wrapper">
+            <AnalyticsManager />
+          </div>
+        )}
+
+        {!isOverviewOrPosts && activeTab !== 'navigation' && activeTab !== 'pages' && activeTab !== 'footer' && activeTab !== 'ads' && activeTab !== 'settings' && activeTab !== 'categories' && activeTab !== 'comments' && activeTab !== 'users' && activeTab !== 'analytics' ? (
           <section className="content-section">
             <div className="empty-state">
               <h3>{currentHeaderTitle}</h3>

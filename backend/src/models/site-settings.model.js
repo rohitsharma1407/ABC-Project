@@ -31,11 +31,36 @@ const adsSettingsSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const seoSettingsSchema = new mongoose.Schema(
+  {
+    defaultTitle: { type: String, trim: true, default: "NEXTO - Exam Preparation & Education News" },
+    defaultDescription: {
+      type: String,
+      trim: true,
+      default:
+        "NEXTO - Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams.",
+    },
+  },
+  { _id: false },
+);
+
 const siteSettingsSchema = new mongoose.Schema(
   {
     singleton: { type: String, required: true, unique: true, default: "default" },
+    siteName: { type: String, trim: true, default: "NEXTO" },
     logoUrl: { type: String, trim: true, default: "/img/logo.png" },
     logoAlt: { type: String, trim: true, default: "NEXTO logo" },
+    footerTagline: {
+      type: String,
+      trim: true,
+      default:
+        "Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams with expert guidance and comprehensive resources.",
+    },
+    newsletterEnabled: { type: Boolean, default: true },
+    newsletterTitle: { type: String, trim: true, default: "Stay Updated" },
+    newsletterPlaceholder: { type: String, trim: true, default: "Enter your email" },
+    newsletterButtonText: { type: String, trim: true, default: "Subscribe" },
+    seo: { type: seoSettingsSchema, default: () => ({}) },
     socialLinks: { type: [socialLinkSchema], default: [] },
     ads: { type: adsSettingsSchema, default: () => ({}) },
   },
@@ -56,8 +81,20 @@ const DEFAULT_SOCIAL_LINKS = [
 
 const DEFAULT_SETTINGS = {
   singleton: "default",
+  siteName: "NEXTO",
   logoUrl: "/img/logo.png",
   logoAlt: "NEXTO logo",
+  footerTagline:
+    "Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams with expert guidance and comprehensive resources.",
+  newsletterEnabled: true,
+  newsletterTitle: "Stay Updated",
+  newsletterPlaceholder: "Enter your email",
+  newsletterButtonText: "Subscribe",
+  seo: {
+    defaultTitle: "NEXTO - Exam Preparation & Education News",
+    defaultDescription:
+      "NEXTO - Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams.",
+  },
   socialLinks: DEFAULT_SOCIAL_LINKS,
   ads: {
     adsenseEnabled: false,
@@ -118,6 +155,62 @@ const DEFAULT_SETTINGS = {
 
 const DEFAULT_ADS_SETTINGS = DEFAULT_SETTINGS.ads;
 
+function normalizeAdPlacements(rawPlacements = []) {
+  const safeDefaults = Array.isArray(DEFAULT_ADS_SETTINGS.placements)
+    ? DEFAULT_ADS_SETTINGS.placements
+    : [];
+  const safeRaw = Array.isArray(rawPlacements) ? rawPlacements : [];
+
+  const byKey = new Map(
+    safeRaw
+      .map((item) => ({
+        ...item,
+        key: String(item?.key || "").trim(),
+      }))
+      .filter((item) => item.key)
+      .map((item) => [item.key, item]),
+  );
+
+  const normalizedDefaults = safeDefaults.map((fallbackItem) => {
+    const raw = byKey.get(fallbackItem.key) || {};
+    return {
+      ...fallbackItem,
+      ...raw,
+      key: String(fallbackItem.key || "").trim(),
+      label: String(raw?.label || fallbackItem.label || "Ad Placement").trim(),
+      enabled: Boolean(raw?.enabled),
+      slotId: String(raw?.slotId || "").trim(),
+      format: String(raw?.format || fallbackItem.format || "auto").trim() || "auto",
+      fullWidthResponsive: raw?.fullWidthResponsive !== false,
+    };
+  });
+
+  const extraPlacements = safeRaw
+    .filter((item) => {
+      const key = String(item?.key || "").trim();
+      return key && !safeDefaults.some((fallbackItem) => fallbackItem.key === key);
+    })
+    .map((item) => ({
+      key: String(item?.key || "").trim(),
+      label: String(item?.label || "Ad Placement").trim() || "Ad Placement",
+      enabled: Boolean(item?.enabled),
+      slotId: String(item?.slotId || "").trim(),
+      format: String(item?.format || "auto").trim() || "auto",
+      fullWidthResponsive: item?.fullWidthResponsive !== false,
+    }));
+
+  return [...normalizedDefaults, ...extraPlacements];
+}
+
+function normalizeAdsSettings(rawAds = {}) {
+  return {
+    adsenseEnabled: Boolean(rawAds?.adsenseEnabled),
+    adsenseClientId: String(rawAds?.adsenseClientId || "").trim(),
+    autoAdsEnabled: Boolean(rawAds?.autoAdsEnabled),
+    placements: normalizeAdPlacements(rawAds?.placements),
+  };
+}
+
 function mapSettings(doc) {
   if (!doc) {
     return null;
@@ -143,7 +236,12 @@ export async function initSiteSettingsCollection() {
 
 export async function getSiteSettings() {
   const settings = await getOrCreateSettingsDoc();
-  return mapSettings(settings);
+  const mapped = mapSettings(settings);
+
+  return {
+    ...mapped,
+    ads: normalizeAdsSettings(mapped?.ads || {}),
+  };
 }
 
 export async function updateLogoSettings(payload) {
@@ -170,27 +268,73 @@ export async function updateSocialLinks(payload) {
 }
 
 export async function updateAdsSettings(payload) {
-  const safePlacements = Array.isArray(payload?.placements)
-    ? payload.placements.map((item) => ({
-        key: String(item?.key || "").trim(),
-        label: String(item?.label || "").trim() || "Ad Placement",
-        enabled: Boolean(item?.enabled),
-        slotId: String(item?.slotId || "").trim(),
-        format: String(item?.format || "auto").trim() || "auto",
-        fullWidthResponsive: item?.fullWidthResponsive !== false,
-      }))
-    : [];
+  const normalizedAds = normalizeAdsSettings(payload || {});
 
   const updated = await SiteSettingsModel.findOneAndUpdate(
     { singleton: "default" },
     {
-      ads: {
-        adsenseEnabled: Boolean(payload?.adsenseEnabled),
-        adsenseClientId: String(payload?.adsenseClientId || "").trim(),
-        autoAdsEnabled: Boolean(payload?.autoAdsEnabled),
-        placements: safePlacements,
-      },
+      ads: normalizedAds,
     },
+    { new: true, upsert: true },
+  );
+
+  const mapped = mapSettings(updated);
+  return {
+    ...mapped,
+    ads: normalizeAdsSettings(mapped?.ads || {}),
+  };
+}
+
+export async function updateSiteSettings(payload = {}) {
+  const safeUpdates = {};
+
+  if (payload.siteName !== undefined) {
+    safeUpdates.siteName = String(payload.siteName || "").trim() || "NEXTO";
+  }
+
+  if (payload.footerTagline !== undefined) {
+    safeUpdates.footerTagline = String(payload.footerTagline || "").trim();
+  }
+
+  if (payload.newsletterEnabled !== undefined) {
+    safeUpdates.newsletterEnabled = Boolean(payload.newsletterEnabled);
+  }
+
+  if (payload.newsletterTitle !== undefined) {
+    safeUpdates.newsletterTitle = String(payload.newsletterTitle || "").trim() || "Stay Updated";
+  }
+
+  if (payload.newsletterPlaceholder !== undefined) {
+    safeUpdates.newsletterPlaceholder =
+      String(payload.newsletterPlaceholder || "").trim() || "Enter your email";
+  }
+
+  if (payload.newsletterButtonText !== undefined) {
+    safeUpdates.newsletterButtonText = String(payload.newsletterButtonText || "").trim() || "Subscribe";
+  }
+
+  if (payload.seo && typeof payload.seo === "object") {
+    const safeSeo = {};
+
+    if (payload.seo.defaultTitle !== undefined) {
+      safeSeo.defaultTitle =
+        String(payload.seo.defaultTitle || "").trim() || "NEXTO - Exam Preparation & Education News";
+    }
+
+    if (payload.seo.defaultDescription !== undefined) {
+      safeSeo.defaultDescription =
+        String(payload.seo.defaultDescription || "").trim() ||
+        "NEXTO - Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams.";
+    }
+
+    if (Object.keys(safeSeo).length > 0) {
+      safeUpdates.seo = safeSeo;
+    }
+  }
+
+  const updated = await SiteSettingsModel.findOneAndUpdate(
+    { singleton: "default" },
+    { $set: safeUpdates },
     { new: true, upsert: true },
   );
 
@@ -198,5 +342,5 @@ export async function updateAdsSettings(payload) {
 }
 
 export function getDefaultAdsSettings() {
-  return JSON.parse(JSON.stringify(DEFAULT_ADS_SETTINGS));
+  return normalizeAdsSettings(DEFAULT_ADS_SETTINGS);
 }

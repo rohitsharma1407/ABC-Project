@@ -5,12 +5,21 @@ import MainContent from "./components/MainContent/MainContent";
 import PostDetail from "./components/PostDetail/PostDetail";
 import Page from "./components/Page/Page";
 import AdSlot from "./components/common/AdSlot";
+import { applyDefaultSeo } from "./utils/seo";
+import { API_BASE_URL } from "./config/api";
 
 function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [currentView, setCurrentView] = useState("home"); // "home", "post-detail", "page"
   const [selectedPostSlug, setSelectedPostSlug] = useState(null);
   const [selectedPageSlug, setSelectedPageSlug] = useState(null);
+  const [siteSettings, setSiteSettings] = useState({
+    seo: {
+      defaultTitle: "NEXTO - Exam Preparation & Education News",
+      defaultDescription:
+        "NEXTO - Your ultimate destination for exam preparation. Master JEE, NEET, UPSC, and Government Job exams.",
+    },
+  });
 
   useEffect(() => {
     function applyRouteFromLocation() {
@@ -47,6 +56,45 @@ function App() {
       window.removeEventListener("popstate", applyRouteFromLocation);
     };
   }, []);
+
+  useEffect(() => {
+    async function loadSiteSettings() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/site-settings`);
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          return;
+        }
+
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.data) {
+          return;
+        }
+
+        setSiteSettings((prev) => ({
+          ...prev,
+          ...result.data,
+          seo: {
+            ...(prev.seo || {}),
+            ...(result.data.seo || {}),
+          },
+        }));
+      } catch (_error) {
+        // Keep local defaults when API is unavailable.
+      }
+    }
+
+    loadSiteSettings();
+  }, []);
+
+  useEffect(() => {
+    if (currentView === "home") {
+      applyDefaultSeo({
+        title: siteSettings?.seo?.defaultTitle,
+        description: siteSettings?.seo?.defaultDescription,
+      });
+    }
+  }, [currentView, siteSettings]);
 
   function handleSearchSubmit() {
     // Search input is currently kept for header UX actions.
@@ -95,6 +143,7 @@ function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchSubmit={handleSearchSubmit}
+        onOpenPost={handleOpenPost}
         onOpenPage={handleOpenPage}
         onBackToHome={handleBackToHome}
       />
@@ -122,7 +171,11 @@ function App() {
       ) : null}
 
       <AdSlot placementKey="global_footer_top" className="layout-ad-footer-top" />
-      <Footer onOpenPage={handleOpenPage} />
+      <Footer
+        onOpenPage={handleOpenPage}
+        onOpenPost={handleOpenPost}
+        onBackToHome={handleBackToHome}
+      />
     </div>
   );
 }

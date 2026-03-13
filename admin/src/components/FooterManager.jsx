@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { footerAPI } from "../services/api";
+import { showConfirmDialog } from "../utils/confirm";
+import { showErrorToast, showSuccessToast } from "../utils/toast";
 import "./FooterManager.css";
 
 function FooterManager() {
@@ -53,7 +55,7 @@ function FooterManager() {
       setNewSectionTitle("");
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to create footer section");
+      showErrorToast(apiError.message || "Could not create footer section.");
     }
   }
 
@@ -69,12 +71,17 @@ function FooterManager() {
       setEditingSectionTitle("");
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to update footer section");
+      showErrorToast(apiError.message || "Could not update footer section.");
     }
   }
 
   async function deleteSection(sectionId) {
-    const approved = window.confirm("Delete this footer section and all links?");
+    const approved = await showConfirmDialog("Delete this footer section and all links?", {
+      title: "Delete Footer Section",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      danger: true,
+    });
     if (!approved) {
       return;
     }
@@ -83,7 +90,7 @@ function FooterManager() {
       await footerAPI.deleteSection(sectionId);
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to delete footer section");
+      showErrorToast(apiError.message || "Could not delete footer section.");
     }
   }
 
@@ -106,7 +113,7 @@ function FooterManager() {
       setNewLink((prev) => ({ ...prev, [sectionId]: { label: "", path: "" } }));
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to create footer link");
+      showErrorToast(apiError.message || "Could not create footer link.");
     }
   }
 
@@ -122,12 +129,17 @@ function FooterManager() {
       setEditingLinkKey("");
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to update footer link");
+      showErrorToast(apiError.message || "Could not update footer link.");
     }
   }
 
   async function deleteLink(sectionId, linkId) {
-    const approved = window.confirm("Delete this footer link?");
+    const approved = await showConfirmDialog("Delete this footer link?", {
+      title: "Delete Footer Link",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      danger: true,
+    });
     if (!approved) {
       return;
     }
@@ -136,7 +148,7 @@ function FooterManager() {
       await footerAPI.deleteLink(sectionId, linkId);
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to delete footer link");
+      showErrorToast(apiError.message || "Could not delete footer link.");
     }
   }
 
@@ -163,10 +175,10 @@ function FooterManager() {
         socialLinks: socialLinks.map((item) => ({ name: item.name, url: item.url })),
       };
       await footerAPI.updateSocialLinks(payload);
-      alert("Social links updated");
+      showSuccessToast("Social links saved.");
       await loadSections();
     } catch (apiError) {
-      alert(apiError.message || "Unable to update social links");
+      showErrorToast(apiError.message || "Could not save social links.");
     } finally {
       setSocialSaving(false);
     }

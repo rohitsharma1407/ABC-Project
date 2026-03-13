@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { pageAPI, createSlug, stripHtml } from '../services/api';
+import { showErrorToast, showSuccessToast } from '../utils/toast';
 import './NewPage.css';
 
 const NewPage = ({ onBack, onSave, editingPage }) => {
@@ -146,13 +147,13 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
         : await pageAPI.create(pageData);
       
       if (response.success) {
-        alert(`Page ${editingPage ? 'updated' : status === 'published' ? 'published' : 'saved'} successfully!`);
+        showSuccessToast(`Page ${editingPage ? 'updated' : status === 'published' ? 'published' : 'saved'}.`);
         onBack();
         if (onSave) onSave();
       }
     } catch (error) {
       console.error('Error saving page:', error);
-      alert(`Error: ${error.message || 'Failed to save page'}`);
+      showErrorToast(error.message || 'Could not save page.');
     } finally {
       setSaving(false);
     }
@@ -203,7 +204,7 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
                 name="title"
                 value={formData.title}
                 onChange={handleChange}
-                placeholder="Enter page title..."
+                placeholder="Enter page title"
                 className={errors.title ? 'error' : ''}
               />
               {errors.title && <span className="error-message">{errors.title}</span>}
@@ -211,13 +212,13 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
 
             {/* Description */}
             <div className="form-group">
-              <label htmlFor="description">Description</label>
+              <label htmlFor="description">Description (Optional)</label>
               <textarea
                 id="description"
                 name="description"
                 value={formData.description}
                 onChange={handleChange}
-                placeholder="Brief description of the page..."
+                placeholder="Brief page summary"
                 rows="2"
               />
             </div>
@@ -232,7 +233,7 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
                   onChange={handleContentChange}
                   modules={modules}
                   formats={formats}
-                  placeholder="Write your page content here..."
+                  placeholder="Write page content here"
                 />
               </div>
               {errors.content && <span className="error-message">{errors.content}</span>}
@@ -277,7 +278,7 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
                   name="navLink"
                   value={formData.navLink}
                   onChange={handleChange}
-                  placeholder="e.g., /about-us"
+                  placeholder="/about-us"
                 />
               </div>
             </div>
@@ -355,7 +356,7 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
                 onClick={handleSaveDraft}
                 disabled={saving}
               >
-                {saving ? 'Saving...' : 'Save as Draft'}
+                {saving ? 'Saving...' : 'Save Draft'}
               </button>
               <button 
                 type="submit" 
@@ -363,7 +364,7 @@ const NewPage = ({ onBack, onSave, editingPage }) => {
                 onClick={handlePublish}
                 disabled={saving}
               >
-                {saving ? 'Publishing...' : 'Publish Page'}
+                {saving ? 'Publishing...' : 'Publish'}
               </button>
             </div>
           </form>

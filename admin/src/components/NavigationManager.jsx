@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigationAPI } from "../services/api";
+import { showConfirmDialog } from "../utils/confirm";
+import { showErrorToast, showSuccessToast } from "../utils/toast";
 import "./NavigationManager.css";
 
 function NavigationManager() {
@@ -59,7 +61,7 @@ function NavigationManager() {
       setNewItem({ label: "", path: "", icon: "" });
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to create menu item");
+      showErrorToast(apiError.message || "Could not create menu item.");
     }
   }
 
@@ -78,12 +80,17 @@ function NavigationManager() {
       setEditingItemId(null);
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to update menu item");
+      showErrorToast(apiError.message || "Could not update menu item.");
     }
   }
 
   async function handleDeleteItem(id) {
-    const approved = window.confirm("Delete this navigation item and all its subpages?");
+    const approved = await showConfirmDialog("Delete this navigation item and all subpages?", {
+      title: "Delete Navigation Item",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      danger: true,
+    });
     if (!approved) {
       return;
     }
@@ -92,7 +99,7 @@ function NavigationManager() {
       await navigationAPI.deleteItem(id);
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to delete menu item");
+      showErrorToast(apiError.message || "Could not delete menu item.");
     }
   }
 
@@ -115,7 +122,7 @@ function NavigationManager() {
       setNewSubpage((prev) => ({ ...prev, [navId]: { label: "", path: "" } }));
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to create subpage");
+      showErrorToast(apiError.message || "Could not create subpage.");
     }
   }
 
@@ -134,12 +141,17 @@ function NavigationManager() {
       setEditingSubpageKey("");
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to update subpage");
+      showErrorToast(apiError.message || "Could not update subpage.");
     }
   }
 
   async function handleDeleteSubpage(navId, subId) {
-    const approved = window.confirm("Delete this subpage?");
+    const approved = await showConfirmDialog("Delete this subpage?", {
+      title: "Delete Subpage",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      danger: true,
+    });
     if (!approved) {
       return;
     }
@@ -148,7 +160,7 @@ function NavigationManager() {
       await navigationAPI.deleteSubpage(navId, subId);
       await loadNavigation();
     } catch (apiError) {
-      alert(apiError.message || "Unable to delete subpage");
+      showErrorToast(apiError.message || "Could not delete subpage.");
     }
   }
 
@@ -159,10 +171,10 @@ function NavigationManager() {
     try {
       const response = await navigationAPI.updateBranding(branding);
       if (response.success) {
-        alert("Logo settings updated");
+        showSuccessToast("Logo settings saved.");
       }
     } catch (apiError) {
-      alert(apiError.message || "Unable to update logo settings");
+      showErrorToast(apiError.message || "Could not save logo settings.");
     } finally {
       setBrandingSaving(false);
     }

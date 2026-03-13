@@ -133,6 +133,15 @@ export async function findNewsBySlugExcludingId(slug, id) {
   return mapDoc(item);
 }
 
+export async function countFeaturedNews({ excludeId } = {}) {
+  const filter = { isFeatured: true };
+  if (Number.isInteger(excludeId)) {
+    filter.id = { $ne: excludeId };
+  }
+
+  return NewsModel.countDocuments(filter);
+}
+
 export async function createNews(payload) {
   const now = new Date();
   const publishedAt =

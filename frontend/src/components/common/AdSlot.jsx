@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import './AdSlot.css';
+import { API_BASE_URL } from '../../config/api';
 
-const API_BASE = 'http://localhost:5000';
 
 let adsConfigCache = null;
 let adsConfigPromise = null;
@@ -14,7 +14,7 @@ async function fetchAdsConfig() {
   }
 
   if (!adsConfigPromise) {
-    adsConfigPromise = fetch(`${API_BASE}/api/ads`)
+    adsConfigPromise = fetch(`${API_BASE_URL}/ads`)
       .then((response) => response.json())
       .then((result) => {
         adsConfigCache = result?.success ? result.data : null;
@@ -77,7 +77,7 @@ function AdSlot({ placementKey, className = '' }) {
 
   useEffect(() => {
     const clientId = String(adsConfig?.adsenseClientId || '').trim();
-    if (!adsConfig?.adsenseEnabled || !clientId || !placement?.enabled || !placement?.slotId) {
+    if (!adsConfig?.adsenseEnabled || !clientId) {
       return;
     }
 
@@ -93,6 +93,10 @@ function AdSlot({ placementKey, className = '' }) {
       } catch (_error) {
         // Ignore duplicate initialization errors.
       }
+    }
+
+    if (!placement?.enabled || !placement?.slotId) {
+      return;
     }
 
     try {

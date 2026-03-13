@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import "./MainContent.css";
 import AdSlot from "../common/AdSlot";
+import { API_BASE_URL } from "../../config/api";
 
-const API_BASE = "http://localhost:5000";
+const REFRESH_INTERVAL_MS = 60000;
 
 function stripHtml(value = "") {
   return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -32,8 +33,98 @@ function formatRelativeTime(value) {
   return `${diffDays}d ago`;
 }
 
-function MainContent({ searchQuery, onOpenPost }) {
+function estimateReadMinutes(post) {
+  const text = [post?.title, post?.excerpt, stripHtml(post?.content || "")]
+    .filter(Boolean)
+    .join(" ");
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const minutes = Math.max(1, Math.round(words / 180));
+  return `${minutes} min update`;
+}
+
+function buildQuickHighlights(post) {
+  const source = stripHtml(post?.excerpt || post?.content || "");
+  const sentences = source
+    .split(/(?<=[.!?])\s+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+
+  if (sentences.length > 0) {
+    return sentences;
+  }
+
+  const compact = source.split(/\s+/).filter(Boolean).slice(0, 26).join(" ");
+  return compact ? [compact] : ["Quick official update available now."];
+}
+
+function formatLandingUrgency(item) {
+  const config = item?.landingConfig;
+  if (!config) {
+    return "Latest update live";
+  }
+
+  const targetDate = config.primaryDate ? new Date(config.primaryDate) : null;
+  const targetTime = targetDate?.getTime();
+  const now = Date.now();
+
+  if (config.statusType === "expected" && targetTime && !Number.isNaN(targetTime)) {
+    const diffMs = targetTime - now;
+    const diffDays = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    return diffDays <= 1
+      ? `${config.categoryName || "Update"} expected within 24 hours`
+      : `${config.categoryName || "Update"} expected in ${diffDays} days`;
+  }
+
+  if (config.statusType === "released") {
+    return config.statusLabel || `${config.categoryName || "Update"} released`;
+  }
+
+  return config.statusNote || config.statusLabel || "Latest update live";
+}
+
+function formatLandingDate(value) {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function getLandingExamKey(slug = "") {
+  const first = String(slug || "").split("-").filter(Boolean)[0] || "";
+  return first.toUpperCase();
+}
+
+function trackLandingHubClick(slug) {
+  const safeSlug = String(slug || "").trim();
+  if (!safeSlug) {
+    return;
+  }
+
+  fetch(`${API_BASE_URL}/pages/view/${safeSlug}/hub-click`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    keepalive: true,
+  }).catch(() => {
+    // Ignore click analytics failures.
+  });
+}
+
+function MainContent({ searchQuery, onOpenPost, onOpenPage }) {
   const [posts, setPosts] = useState([]);
+  const [landingPages, setLandingPages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -41,7 +132,7 @@ function MainContent({ searchQuery, onOpenPost }) {
     e.preventDefault();
     e.stopPropagation();
 
-    const url = `${window.location.origin}/#/post/${post.slug}`;
+    const url = `${window.location.origin}/news/${post.slug}`;
     const title = post.title || "Check this out!";
 
     let shareUrl = "";
@@ -65,29 +156,80 @@ function MainContent({ searchQuery, onOpenPost }) {
     }
   }
 
+  async function handleNativeShare(post, e) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const shareUrl = `${window.location.origin}/news/${post.slug}`;
+    const shareTitle = post.title || "NEXTO quick update";
+    const shareText = post.excerpt || "Read this 1-minute update";
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      }
+
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+    } catch (_error) {
+      // Ignore cancelled share/copy errors.
+    }
+  }
+
   useEffect(() => {
-    async function loadPosts(showLoader = false) {
+    async function loadHomeData(showLoader = false) {
       if (showLoader) {
         setLoading(true);
       }
       setError("");
 
       try {
-        const response = await fetch(`${API_BASE}/api/news?status=published`);
-        const contentType = response.headers.get("content-type") || "";
-        if (!contentType.includes("application/json")) {
+        const [postsResponse, pagesResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/news?status=published`),
+          fetch(`${API_BASE_URL}/pages?status=published&limit=120&sort=popular`),
+        ]);
+
+        const postsContentType = postsResponse.headers.get("content-type") || "";
+        if (!postsContentType.includes("application/json")) {
           throw new Error("API response invalid. Backend server check karo.");
         }
-        const result = await response.json();
 
-        if (!response.ok || !result.success) {
-          throw new Error(result.message || "Failed to load posts");
+        const postsResult = await postsResponse.json();
+
+        if (!postsResponse.ok || !postsResult.success) {
+          throw new Error(postsResult.message || "Failed to load posts");
         }
 
-        const postsData = Array.isArray(result.data) ? result.data : [];
+        const postsData = Array.isArray(postsResult.data) ? postsResult.data : [];
         console.log("📰 Loaded posts:", postsData.length, "posts");
         console.log("📰 First post:", postsData[0]);
         setPosts(postsData);
+
+        const pagesContentType = pagesResponse.headers.get("content-type") || "";
+        if (pagesContentType.includes("application/json")) {
+          const pagesResult = await pagesResponse.json();
+          const rawPages = pagesResult?.success && Array.isArray(pagesResult.data)
+            ? pagesResult.data
+            : [];
+
+          const hubs = rawPages
+            .filter((page) => {
+              const slug = String(page?.slug || "");
+              const tags = Array.isArray(page?.tags) ? page.tags.map((tag) => String(tag || "").toLowerCase()) : [];
+              return tags.includes("landing-page") || /-\d{4}$/.test(slug);
+            })
+            .slice(0, 60);
+
+          setLandingPages(hubs);
+        } else {
+          setLandingPages([]);
+        }
       } catch (fetchError) {
         setError(fetchError.message || "Failed to load posts");
       } finally {
@@ -95,11 +237,13 @@ function MainContent({ searchQuery, onOpenPost }) {
       }
     }
 
-    loadPosts(true);
+    loadHomeData(true);
 
     const intervalId = window.setInterval(() => {
-      loadPosts();
-    }, 15000);
+      if (document.visibilityState === "visible") {
+        loadHomeData();
+      }
+    }, REFRESH_INTERVAL_MS);
 
     return () => {
       window.clearInterval(intervalId);
@@ -152,10 +296,92 @@ function MainContent({ searchQuery, onOpenPost }) {
 
   const latestCards = filteredPosts.slice(0, 16);
 
+  const oneMinuteUpdates = useMemo(() => {
+    return [...filteredPosts]
+      .sort((a, b) => {
+        const pinnedDelta = Number(Boolean(b?.isFeatured)) - Number(Boolean(a?.isFeatured));
+        if (pinnedDelta !== 0) {
+          return pinnedDelta;
+        }
+
+        const aTime = new Date(a?.publishedAt || a?.createdAt || 0).getTime() || 0;
+        const bTime = new Date(b?.publishedAt || b?.createdAt || 0).getTime() || 0;
+        return bTime - aTime;
+      })
+      .slice(0, 10)
+      .map((post, index) => ({
+        ...post,
+        quickHighlights: buildQuickHighlights(post),
+        quickReadLabel: estimateReadMinutes(post),
+        storyIndex: index + 1,
+      }));
+  }, [filteredPosts]);
+
+  const groupedLandingPages = useMemo(() => {
+    const groups = new Map();
+
+    for (const item of landingPages) {
+      const examKey = getLandingExamKey(item?.slug);
+      if (!examKey) {
+        continue;
+      }
+
+      if (!groups.has(examKey)) {
+        groups.set(examKey, []);
+      }
+
+      groups.get(examKey).push(item);
+    }
+
+    return [...groups.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([examKey, items]) => ({
+        examKey,
+        items: [...items]
+          .sort((a, b) => {
+            const byHubClicks = Number(b?.hubClickCount || 0) - Number(a?.hubClickCount || 0);
+            if (byHubClicks !== 0) {
+              return byHubClicks;
+            }
+
+            const byViews = Number(b?.viewCount || 0) - Number(a?.viewCount || 0);
+            if (byViews !== 0) {
+              return byViews;
+            }
+
+            return String(a?.title || '').localeCompare(String(b?.title || ''));
+          })
+          .slice(0, 10),
+      }));
+  }, [landingPages]);
+
+  const urgentLandingPages = useMemo(() => {
+    return [...landingPages]
+      .filter((item) => item?.landingConfig?.statusType)
+      .sort((a, b) => {
+        const aConfig = a?.landingConfig || {};
+        const bConfig = b?.landingConfig || {};
+
+        if (aConfig.statusType !== bConfig.statusType) {
+          if (aConfig.statusType === "expected") {
+            return -1;
+          }
+          if (bConfig.statusType === "expected") {
+            return 1;
+          }
+        }
+
+        const aDate = new Date(aConfig.primaryDate || 0).getTime() || 0;
+        const bDate = new Date(bConfig.primaryDate || 0).getTime() || 0;
+        return aConfig.statusType === "expected" ? aDate - bDate : bDate - aDate;
+      })
+      .slice(0, 6);
+  }, [landingPages]);
+
   function renderRows(items) {
     if (items.length === 0) {
       return (
-        <tr>
+        <tr className="empty-row">
           <td>
             <span className="empty-label">No posts in this section</span>
           </td>
@@ -163,7 +389,7 @@ function MainContent({ searchQuery, onOpenPost }) {
       );
     }
 
-    return items.map((item) => (
+    return items.map((item, index) => (
       <tr key={item.id}>
         <td>
           <a 
@@ -175,8 +401,9 @@ function MainContent({ searchQuery, onOpenPost }) {
               onOpenPost(item.slug);
             }}
           >
-            <span className="link-icon">-&gt;</span>
-            {item.title}
+            <span className="row-pill">{String(index + 1).padStart(2, "0")}</span>
+            <span className="post-link-text">{item.title}</span>
+            <span className="link-icon">↗</span>
           </a>
         </td>
       </tr>
@@ -193,9 +420,12 @@ function MainContent({ searchQuery, onOpenPost }) {
           <AdSlot placementKey="home_top_banner" className="main-ad-top" />
 
           <div className="tables-parallel-container">
-            <section className="table-section-parallel">
+            <section className="table-section-parallel table-section-app">
               <div className="section-header">
-                <h2 className="section-title">Application Notifications</h2>
+                <div className="section-title-wrap">
+                  <h2 className="section-title">Application Notifications</h2>
+                  <p className="section-subtitle">{applicationNotifications.length} live updates</p>
+                </div>
                 <span className="badge">Live</span>
               </div>
 
@@ -211,9 +441,12 @@ function MainContent({ searchQuery, onOpenPost }) {
               </div>
             </section>
 
-            <section className="table-section-parallel">
+            <section className="table-section-parallel table-section-admit">
               <div className="section-header">
-                <h2 className="section-title">Admit Cards</h2>
+                <div className="section-title-wrap">
+                  <h2 className="section-title">Admit Cards</h2>
+                  <p className="section-subtitle">{admitCards.length} live updates</p>
+                </div>
                 <span className="badge badge-success">Live</span>
               </div>
 
@@ -229,9 +462,12 @@ function MainContent({ searchQuery, onOpenPost }) {
               </div>
             </section>
 
-            <section className="table-section-parallel">
+            <section className="table-section-parallel table-section-result">
               <div className="section-header">
-                <h2 className="section-title">Result Notifications</h2>
+                <div className="section-title-wrap">
+                  <h2 className="section-title">Result Notifications</h2>
+                  <p className="section-subtitle">{results.length} live updates</p>
+                </div>
                 <span className="badge badge-warning">Live</span>
               </div>
 
@@ -249,6 +485,187 @@ function MainContent({ searchQuery, onOpenPost }) {
           </div>
 
           <AdSlot placementKey="home_between_sections" className="main-ad-between" />
+
+          {urgentLandingPages.length > 0 ? (
+            <section className="urgency-widget-strip" aria-label="Urgent exam update widgets">
+              <div className="urgency-widget-head">
+                <h2>Urgent Update Widgets</h2>
+                <p>High-intent pages users revisit most often</p>
+              </div>
+
+              <div className="urgency-widget-grid">
+                {urgentLandingPages.map((item) => (
+                  <article className="urgency-widget-card" key={item.id || item.slug}>
+                    <span className={`urgency-status ${item.landingConfig?.statusType || "live"}`}>
+                      {item.landingConfig?.statusLabel || "Live Update"}
+                    </span>
+                    <h3>{item.title}</h3>
+                    <p>{formatLandingUrgency(item)}</p>
+                    {item.landingConfig?.statusNote ? (
+                      <span className="urgency-note">{item.landingConfig.statusNote}</span>
+                    ) : null}
+                    {item.landingConfig?.primaryDate ? (
+                      <span className="urgency-date">Timeline: {formatLandingDate(item.landingConfig.primaryDate)}</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="urgency-cta"
+                      onClick={() => {
+                        trackLandingHubClick(item.slug);
+                        if (onOpenPage) {
+                          onOpenPage(item.slug);
+                        }
+                      }}
+                    >
+                      {item.landingConfig?.ctaLabel || "Open Update"}
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {groupedLandingPages.length > 0 ? (
+            <section className="landing-hub-section" aria-label="Exam and state landing page hubs">
+              <div className="landing-hub-head">
+                <h2>Exam Hubs (State-wise)</h2>
+                <p>{landingPages.length} SEO landing pages</p>
+              </div>
+
+              <div className="landing-hub-grid">
+                {groupedLandingPages.map((group) => (
+                  <article className="landing-hub-card" key={group.examKey}>
+                    <h3>{group.examKey} Hub</h3>
+                    <ul className="landing-hub-links">
+                      {group.items.map((item) => (
+                        <li key={item.id || item.slug}>
+                          <a
+                            href={`/${item.slug}`}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              trackLandingHubClick(item.slug);
+                              if (onOpenPage) {
+                                onOpenPage(item.slug);
+                              }
+                            }}
+                          >
+                            {item.title}
+                            {Number(item.hubClickCount || 0) > 0 || Number(item.viewCount || 0) > 0 ? (
+                              <span className="landing-link-views">
+                                {Number(item.hubClickCount || 0) > 0 ? `${item.hubClickCount} hub clicks` : `${item.viewCount} views`}
+                              </span>
+                            ) : null}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {oneMinuteUpdates.length > 0 ? (
+            <section className="stories-section" aria-label="Web stories one-minute updates">
+              <div className="stories-head">
+                <h2>Web Stories: 1-Minute Updates</h2>
+                <p>Fast swipe-style updates built for mobile retention and social sharing</p>
+              </div>
+
+              <div className="stories-rail">
+                {oneMinuteUpdates.map((item) => (
+                  <article className="story-card" key={item.id || item.slug}>
+                    <div className="story-cover-wrap">
+                      {item.coverImage ? (
+                        <img
+                          src={item.coverImage}
+                          alt={item.title}
+                          className="story-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <div className="story-cover-fallback">
+                          <span>{String(item.category || "Update").slice(0, 2).toUpperCase()}</span>
+                        </div>
+                      )}
+
+                      <div className="story-overlay" />
+
+                      <div className="story-meta-top">
+                        <span className="story-seq">#{String(item.storyIndex).padStart(2, "0")}</span>
+                        <span className="story-read">{item.quickReadLabel}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="story-native-share"
+                        onClick={(e) => handleNativeShare(item, e)}
+                        aria-label="Share this quick update"
+                        title="Share"
+                      >
+                        ↗
+                      </button>
+                    </div>
+
+                    <div className="story-body">
+                      <div className="story-title-row">
+                        <span className="story-chip">{item.category || "General"}</span>
+                        <span className="story-time">{formatRelativeTime(item.publishedAt)}</span>
+                      </div>
+
+                      {item.isFeatured ? <span className="story-pinned">Pinned Story</span> : null}
+
+                      <h3>{item.title}</h3>
+
+                      <ul className="story-highlights">
+                        {item.quickHighlights.map((point, idx) => (
+                          <li key={`${item.slug}-point-${idx}`}>{point}</li>
+                        ))}
+                      </ul>
+
+                      <div className="story-actions">
+                        <button
+                          type="button"
+                          className="story-open-btn"
+                          onClick={() => onOpenPost(item.slug)}
+                        >
+                          Read Full Update
+                        </button>
+
+                        <div className="story-socials">
+                          <button
+                            onClick={(e) => handleShare(item, "whatsapp", e)}
+                            className="story-social-btn whatsapp"
+                            title="Share on WhatsApp"
+                            aria-label="Share on WhatsApp"
+                          >
+                            WA
+                          </button>
+                          <button
+                            onClick={(e) => handleShare(item, "twitter", e)}
+                            className="story-social-btn twitter"
+                            title="Share on Twitter"
+                            aria-label="Share on Twitter"
+                          >
+                            X
+                          </button>
+                          <button
+                            onClick={(e) => handleShare(item, "facebook", e)}
+                            className="story-social-btn facebook"
+                            title="Share on Facebook"
+                            aria-label="Share on Facebook"
+                          >
+                            f
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className="news-cards-section">
             <div className="news-cards-head">
@@ -268,7 +685,13 @@ function MainContent({ searchQuery, onOpenPost }) {
                     </div>
 
                     {item.coverImage ? (
-                      <img src={item.coverImage} alt={item.title} className="mini-cover" />
+                      <img
+                        src={item.coverImage}
+                        alt={item.title}
+                        className="mini-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
                     ) : null}
 
                     <h3>{item.title}</h3>

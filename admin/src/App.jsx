@@ -5,6 +5,7 @@ import NewPost from './components/NewPost';
 import NewNavigation from './components/NewNavigation';
 import NewFooter from './components/NewFooter';
 import NewPage from './components/NewPage';
+import { authAPI } from './services/api';
 
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -13,20 +14,30 @@ function App() {
   const [editingPage, setEditingPage] = useState(null);
 
   useEffect(() => {
-    // Check if user is already logged in
-    const token = localStorage.getItem('adminToken');
-    if (token) {
-      setIsAuthenticated(true);
+    async function restoreSession() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) {
+        return;
+      }
+
+      try {
+        await authAPI.me();
+        setIsAuthenticated(true);
+      } catch (_error) {
+        localStorage.removeItem('adminToken');
+        setIsAuthenticated(false);
+      }
     }
+
+    restoreSession();
   }, []);
 
-  const handleLogin = (token) => {
-    localStorage.setItem('adminToken', token);
+  const handleLogin = () => {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('adminToken');
+  const handleLogout = async () => {
+    await authAPI.logout();
     setIsAuthenticated(false);
     setCurrentView('dashboard');
   };

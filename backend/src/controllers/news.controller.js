@@ -1,4 +1,5 @@
 import {
+  countFeaturedNews,
   createNews,
   findNewsById,
   findNewsBySlug,
@@ -25,6 +26,10 @@ function normalizeTags(rawTags) {
   return [];
 }
 
+function setPublicCache(res, seconds = 60) {
+  res.set("Cache-Control", `public, max-age=${seconds}, stale-while-revalidate=300`);
+}
+
 export async function listNews(_req, res) {
   try {
     const { status, category, search, limit, featured } = _req.query;
@@ -39,6 +44,10 @@ export async function listNews(_req, res) {
       limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
       featured: parsedFeatured,
     });
+
+    if (status === "published" && !search) {
+      setPublicCache(res, 60);
+    }
 
     return res.json({ success: true, data: items });
   } catch (error) {
@@ -59,6 +68,10 @@ export async function getNewsById(req, res) {
       return res.status(404).json({ success: false, message: "Post not found" });
     }
 
+    if (item.status === "published") {
+      setPublicCache(res, 120);
+    }
+
     return res.json({ success: true, data: item });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || "Failed to load post" });
@@ -76,6 +89,10 @@ export async function getNewsBySlug(req, res) {
     const item = await findNewsBySlug(slug);
     if (!item) {
       return res.status(404).json({ success: false, message: "Post not found" });
+    }
+
+    if (item.status === "published") {
+      setPublicCache(res, 120);
     }
 
     return res.json({ success: true, data: item });
@@ -125,6 +142,16 @@ export async function addNews(req, res) {
       success: false,
       message: "publishedAt is required when status is scheduled",
     });
+  }
+
+  if (Boolean(isFeatured)) {
+    const featuredCount = await countFeaturedNews();
+    if (featuredCount >= 3) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum 3 pinned stories allowed. Unpin one story first.",
+      });
+    }
   }
 
   const parsedTags = normalizeTags(tags);
@@ -241,6 +268,17 @@ export async function editNews(req, res) {
       ? existing.seoDescription
       : seoDescription?.trim() || safeExcerpt;
 
+  const nextIsFeatured = isFeatured === undefined ? existing.isFeatured : Boolean(isFeatured);
+  if (nextIsFeatured) {
+    const featuredCount = await countFeaturedNews({ excludeId: id });
+    if (featuredCount >= 3) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum 3 pinned stories allowed. Unpin one story first.",
+      });
+    }
+  }
+
   const updated = await updateNews(id, {
     title: nextTitle,
     slug: nextSlug,
@@ -251,7 +289,7 @@ export async function editNews(req, res) {
     tags: parsedTags,
     coverImage: coverImage === undefined ? existing.coverImage : coverImage.trim(),
     status: nextStatus,
-    isFeatured: isFeatured === undefined ? existing.isFeatured : Boolean(isFeatured),
+    isFeatured: nextIsFeatured,
     seoTitle: safeSeoTitle,
     seoDescription: safeSeoDescription,
     publishedAt: nextPublishedAt,

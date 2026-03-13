@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import "./PostDetail.css";
 import "../common/DetailCommon.css";
 import AdSlot from "../common/AdSlot";
+import { applyNoIndexSeo, applySeo } from "../../utils/seo";
+import { API_BASE_URL } from "../../config/api";
 
-const API_BASE = "http://localhost:5000";
 
 function formatDate(value) {
   if (!value) return "Unknown date";
@@ -32,6 +33,16 @@ function formatRelativeTime(value) {
   
   const diffDays = Math.floor(diffHours / 24);
   return `${diffDays}d ago`;
+}
+
+function stripHtml(value = "") {
+  return String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function calculateReadingTimeFromHtml(value = "") {
+  const plainText = stripHtml(value);
+  const words = plainText ? plainText.split(/\s+/).length : 0;
+  return Math.max(1, Math.ceil(words / 220));
 }
 
 function normalizeText(value) {
@@ -135,8 +146,92 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
   const [relatedPosts, setRelatedPosts] = useState([]);
   const [relatedPages, setRelatedPages] = useState([]);
   const [latestNews, setLatestNews] = useState([]);
+  const [comments, setComments] = useState([]);
+  const [commentLoading, setCommentLoading] = useState(false);
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [commentMessage, setCommentMessage] = useState("");
+  const [commentError, setCommentError] = useState("");
+  const [commentForm, setCommentForm] = useState({
+    authorName: "",
+    authorEmail: "",
+    content: "",
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState("");
+  const [isSaved, setIsSaved] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const windowHeight = window.innerHeight;
+      const documentHeight = document.documentElement.scrollHeight;
+      const scrollTop = window.scrollY;
+
+      const progress = (scrollTop / Math.max(documentHeight - windowHeight, 1)) * 100;
+      setScrollProgress(Math.min(Math.max(progress, 0), 100));
+      setShowScrollTop(scrollTop > 320);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const safeSlug = String(postSlug || "").trim();
+    if (!safeSlug) {
+      setIsSaved(false);
+      return;
+    }
+
+    try {
+      const saved = JSON.parse(localStorage.getItem("nexToSavedPosts") || "[]");
+      const hasPost = Array.isArray(saved) && saved.some((item) => item?.slug === safeSlug);
+      setIsSaved(hasPost);
+    } catch (_error) {
+      setIsSaved(false);
+    }
+  }, [postSlug]);
+
+  useEffect(() => {
+    if (!shareFeedback) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => setShareFeedback(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [shareFeedback]);
+
+  async function loadPublicComments(slug) {
+    const safeSlug = String(slug || "").trim();
+    if (!safeSlug) {
+      setComments([]);
+      return;
+    }
+
+    try {
+      setCommentLoading(true);
+      const response = await fetch(`${API_BASE_URL}/comments/public?postSlug=${encodeURIComponent(safeSlug)}`);
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        setComments([]);
+        return;
+      }
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        setComments([]);
+        return;
+      }
+
+      setComments(Array.isArray(result.data) ? result.data : []);
+    } catch (_error) {
+      setComments([]);
+    } finally {
+      setCommentLoading(false);
+    }
+  }
 
   useEffect(() => {
     async function loadPostDetail() {
@@ -145,7 +240,7 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
 
       try {
         // Fetch the specific post by slug
-        const response = await fetch(`${API_BASE}/api/news/slug/${postSlug}`);
+        const response = await fetch(`${API_BASE_URL}/news/slug/${postSlug}`);
         const contentType = response.headers.get("content-type") || "";
         if (!contentType.includes("application/json")) {
           throw new Error("API response invalid. Backend server check karo.");
@@ -157,10 +252,11 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
         }
 
         setPost(result.data);
+        loadPublicComments(result.data.slug);
 
         const [relatedNewsResponse, pagesResponse] = await Promise.all([
-          fetch(`${API_BASE}/api/news?status=published&limit=30`),
-          fetch(`${API_BASE}/api/pages?status=published&limit=30`),
+          fetch(`${API_BASE_URL}/news?status=published&limit=30`),
+          fetch(`${API_BASE_URL}/pages?status=published&limit=30`),
         ]);
 
         const relatedNewsContentType = relatedNewsResponse.headers.get("content-type") || "";
@@ -226,10 +322,131 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
     loadPostDetail();
   }, [postSlug]);
 
+  async function handleSubmitComment(event) {
+    event.preventDefault();
+
+    if (!post?.slug) {
+      return;
+    }
+
+    setCommentSubmitting(true);
+    setCommentError("");
+    setCommentMessage("");
+
+    try {
+      const payload = {
+        postSlug: post.slug,
+        postTitle: post.title,
+        authorName: commentForm.authorName,
+        authorEmail: commentForm.authorEmail,
+        content: commentForm.content,
+      };
+
+      const response = await fetch(`${API_BASE_URL}/comments/public`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Failed to submit comment");
+      }
+
+      setCommentForm({ authorName: "", authorEmail: "", content: "" });
+      setCommentMessage("Comment submitted. It will appear after admin approval.");
+      await loadPublicComments(post.slug);
+    } catch (submitError) {
+      setCommentError(submitError.message || "Comment submit failed");
+    } finally {
+      setCommentSubmitting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!post) {
+      return;
+    }
+
+    const description = post.seoDescription || post.excerpt || stripHtml(post.content).slice(0, 160);
+    const title = post.seoTitle || post.title || "NEXTO News";
+    const image = post.coverImage || `${window.location.origin}/img/logo.png`;
+
+    applySeo({
+      title,
+      description,
+      image,
+      url: window.location.href,
+      type: "article",
+      noIndex: post.status !== "published",
+      schema: {
+        article: {
+          "@context": "https://schema.org",
+          "@type": "NewsArticle",
+          headline: title,
+          description,
+          image: [image],
+          datePublished: post.publishedAt || post.createdAt || undefined,
+          dateModified: post.updatedAt || post.publishedAt || post.createdAt || undefined,
+          articleSection: post.category || "General",
+          keywords: Array.isArray(post.tags) ? post.tags.join(", ") : undefined,
+          mainEntityOfPage: {
+            "@type": "WebPage",
+            "@id": window.location.href,
+          },
+          author: {
+            "@type": "Person",
+            name: post.author || "NEXTO Editorial Team",
+          },
+          publisher: {
+            "@type": "Organization",
+            name: "NEXTO",
+            logo: {
+              "@type": "ImageObject",
+              url: `${window.location.origin}/img/logo.png`,
+            },
+          },
+        },
+        breadcrumb: {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            {
+              "@type": "ListItem",
+              position: 1,
+              name: "Home",
+              item: `${window.location.origin}/`,
+            },
+            {
+              "@type": "ListItem",
+              position: 2,
+              name: title,
+              item: window.location.href,
+            },
+          ],
+        },
+      },
+    });
+  }, [post]);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+
+    if (error || !post) {
+      applyNoIndexSeo({
+        title: "Post Not Found - NEXTO",
+        description: error || "The requested article is unavailable.",
+      });
+    }
+  }, [loading, error, post]);
+
   function handleShare(platform) {
     const url = window.location.href;
     const title = post?.title || "Check this out!";
-    const text = post?.excerpt || title;
 
     let shareUrl = "";
 
@@ -248,7 +465,7 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
         break;
       case "copy":
         navigator.clipboard.writeText(url);
-        alert("Link copied to clipboard!");
+        setShareFeedback("Link copied");
         return;
       default:
         return;
@@ -258,6 +475,43 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
       window.open(shareUrl, "_blank", "width=600,height=400");
     }
   }
+
+  function handleToggleSave() {
+    if (!post?.slug) {
+      return;
+    }
+
+    try {
+      const saved = JSON.parse(localStorage.getItem("nexToSavedPosts") || "[]");
+      const safeSaved = Array.isArray(saved) ? saved : [];
+      const exists = safeSaved.some((item) => item?.slug === post.slug);
+
+      if (exists) {
+        const next = safeSaved.filter((item) => item?.slug !== post.slug);
+        localStorage.setItem("nexToSavedPosts", JSON.stringify(next));
+        setIsSaved(false);
+        setShareFeedback("Removed from saved");
+      } else {
+        const next = [
+          {
+            slug: post.slug,
+            title: post.title,
+            category: post.category,
+            coverImage: post.coverImage,
+            savedAt: new Date().toISOString(),
+          },
+          ...safeSaved,
+        ].slice(0, 100);
+        localStorage.setItem("nexToSavedPosts", JSON.stringify(next));
+        setIsSaved(true);
+        setShareFeedback("Saved for later");
+      }
+    } catch (_error) {
+      setShareFeedback("Unable to save right now");
+    }
+  }
+
+  const readingTime = calculateReadingTimeFromHtml(post?.content || "");
 
   if (loading) {
     return (
@@ -286,6 +540,8 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
 
   return (
     <div className="post-detail-container detail-page-shell">
+      <div className="post-scroll-progress" style={{ width: `${scrollProgress}%` }} />
+
       {/* Back Button */}
       <button onClick={onBack} className="back-button-floating">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -294,12 +550,24 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
         Back
       </button>
 
+      <div className="post-utility-actions">
+        <button type="button" className="utility-btn" onClick={handleToggleSave}>
+          {isSaved ? "Saved" : "Save"}
+        </button>
+        <button type="button" className="utility-btn" onClick={() => window.print()}>
+          Print
+        </button>
+      </div>
+
+      {shareFeedback ? <p className="post-share-feedback">{shareFeedback}</p> : null}
+
       {/* Main Article */}
       <article className="post-detail-article detail-content-card content-rich-body">
         {/* Category Badge */}
         <div className="post-meta-top">
           <span className="category-badge">{post.category || "General"}</span>
           <span className="post-status">{post.status}</span>
+          <span className="post-read-time">{readingTime} min read</span>
         </div>
 
         {/* Title */}
@@ -396,6 +664,61 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
             ))}
           </div>
         )}
+
+        <section className="comments-section">
+          <h2 className="comments-title">Comments</h2>
+
+          <form className="comment-form" onSubmit={handleSubmitComment}>
+            <div className="comment-form-grid">
+              <input
+                type="text"
+                placeholder="Your name"
+                value={commentForm.authorName}
+                onChange={(event) => setCommentForm((prev) => ({ ...prev, authorName: event.target.value }))}
+                required
+              />
+              <input
+                type="email"
+                placeholder="Your email (optional)"
+                value={commentForm.authorEmail}
+                onChange={(event) => setCommentForm((prev) => ({ ...prev, authorEmail: event.target.value }))}
+              />
+            </div>
+            <textarea
+              rows={4}
+              placeholder="Write your comment"
+              value={commentForm.content}
+              onChange={(event) => setCommentForm((prev) => ({ ...prev, content: event.target.value }))}
+              required
+            />
+            <button type="submit" className="comment-submit-btn" disabled={commentSubmitting}>
+              {commentSubmitting ? "Submitting..." : "Post Comment"}
+            </button>
+          </form>
+
+          {commentMessage ? <p className="comment-feedback success">{commentMessage}</p> : null}
+          {commentError ? <p className="comment-feedback error">{commentError}</p> : null}
+
+          {commentLoading ? <p className="comment-meta-note">Loading comments...</p> : null}
+
+          {!commentLoading ? (
+            <div className="comment-list">
+              {comments.length === 0 ? (
+                <p className="comment-meta-note">No approved comments yet.</p>
+              ) : (
+                comments.map((item) => (
+                  <article key={item.id} className="comment-item">
+                    <div className="comment-item-head">
+                      <strong>{item.authorName}</strong>
+                      <span>{formatDate(item.createdAt)}</span>
+                    </div>
+                    <p>{item.content}</p>
+                  </article>
+                ))
+              )}
+            </div>
+          ) : null}
+        </section>
       </article>
 
       {/* Related Posts Section */}
@@ -506,6 +829,14 @@ function PostDetail({ postSlug, onBack, onOpenPost, onOpenPage }) {
           </div>
         </section>
       )}
+
+      {showScrollTop ? (
+        <button className="post-scroll-top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 15l-6-6-6 6" />
+          </svg>
+        </button>
+      ) : null}
     </div>
   );
 }

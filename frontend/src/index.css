@@ -121,6 +121,23 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+body.theme-dark {
+  --bg-base: #0b1220;
+  --bg-surface: #111b2e;
+  --bg-elevated: #16243d;
+  --bg-overlay: rgba(15, 23, 42, 0.96);
+  --text-primary: #e2e8f0;
+  --text-secondary: #cbd5e1;
+  --text-tertiary: #94a3b8;
+  --border-subtle: rgba(148, 163, 184, 0.22);
+  --border-default: rgba(148, 163, 184, 0.36);
+  --border-strong: rgba(148, 163, 184, 0.5);
+  --glass-bg: rgba(15, 23, 42, 0.85);
+  --glass-border: rgba(148, 163, 184, 0.22);
+  background: radial-gradient(circle at top, rgba(59, 130, 246, 0.18), transparent 45%), var(--bg-base);
+  color: var(--text-primary);
+}
+
 /* Touch-friendly tap targets */
 @media (hover: none) and (pointer: coarse) {
   button,
@@ -137,12 +154,12 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  padding-top: 70px;
+  padding-top: 106px;
 }
 
 @media (max-width: 768px) {
   .page {
-    padding-top: 65px;
+    padding-top: 99px;
   }
 }
 

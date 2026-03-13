@@ -1,10 +1,12 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { newsAPI, createSlug, stripHtml } from '../services/api';
+import { showErrorToast, showSuccessToast } from '../utils/toast';
 import './NewPost.css';
 
 const NewPost = ({ onBack, onSave, editingPost }) => {
+  const PINNED_STORIES_LIMIT = 3;
   const [formData, setFormData] = useState({
     title: editingPost?.title || '',
     content: editingPost?.content || '',
@@ -12,11 +14,37 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
     tags: editingPost?.tags ? editingPost.tags.join(', ') : '',
     status: editingPost?.status || 'draft',
     featuredImage: editingPost?.coverImage || '',
-    excerpt: editingPost?.excerpt || ''
+    excerpt: editingPost?.excerpt || '',
+    isFeatured: Boolean(editingPost?.isFeatured)
   });
   const [imagePreview, setImagePreview] = useState(editingPost?.coverImage || '');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+  const [pinnedStoriesCount, setPinnedStoriesCount] = useState(0);
+
+  useEffect(() => {
+    async function loadPinnedStoriesCount() {
+      try {
+        const response = await newsAPI.getAll({ featured: true, limit: 1000 });
+        if (response?.success) {
+          const items = Array.isArray(response.data) ? response.data : [];
+          setPinnedStoriesCount(items.length);
+        }
+      } catch (_error) {
+        // Keep count at default when request fails.
+      }
+    }
+
+    loadPinnedStoriesCount();
+  }, []);
+
+  const isCurrentPostPinned = Boolean(editingPost?.isFeatured);
+  const remainingPinnedSlots = Math.max(
+    0,
+    PINNED_STORIES_LIMIT - (isCurrentPostPinned ? pinnedStoriesCount - 1 : pinnedStoriesCount),
+  );
+  const isPinnedCapReached = remainingPinnedSlots === 0;
+  const isPinOptionDisabled = !isCurrentPostPinned && isPinnedCapReached;
 
   // Rich text editor configuration
   const modules = useMemo(() => ({
@@ -58,10 +86,10 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
   ];
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
+    const { name, value, type, checked } = e.target;
     setFormData(prev => ({
       ...prev,
-      [name]: value
+      [name]: type === 'checkbox' ? checked : value
     }));
     // Clear error for this field
     if (errors[name]) {
@@ -146,7 +174,7 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
         tags: formData.tags.split(',').map(tag => tag.trim()).filter(Boolean),
         coverImage: formData.featuredImage || '',
         status: status,
-        isFeatured: editingPost?.isFeatured || false,
+        isFeatured: Boolean(formData.isFeatured),
         seoTitle: formData.title.trim(),
         seoDescription: formData.excerpt.trim() || stripHtml(formData.content).substring(0, 160),
         publishedAt: status === 'published' ? (editingPost?.publishedAt || new Date().toISOString()) : null
@@ -158,12 +186,12 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
         : await newsAPI.create(postData);
       
       if (response.success) {
-        alert(`Post ${editingPost ? 'updated' : status === 'published' ? 'published' : 'saved as draft'} successfully!`);
+        showSuccessToast(`Post ${editingPost ? 'updated' : status === 'published' ? 'published' : 'saved as draft'}.`);
         onBack();
       }
     } catch (error) {
       console.error('Error saving post:', error);
-      alert(`Error: ${error.message || 'Failed to save post. Please try again.'}`);
+      showErrorToast(error.message || 'Could not save post. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -214,7 +242,7 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
                 name="title"
                 value={formData.title}
                 onChange={handleChange}
-                placeholder="Enter an engaging title for your post..."
+                placeholder="Enter post title"
                 className={errors.title ? 'error' : ''}
               />
               {errors.title && <span className="error-message">{errors.title}</span>}
@@ -228,7 +256,7 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
                 name="excerpt"
                 value={formData.excerpt}
                 onChange={handleChange}
-                placeholder="Brief summary of your post..."
+                placeholder="Brief summary of the post"
                 rows="2"
               />
             </div>
@@ -243,7 +271,7 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
                   onChange={handleContentChange}
                   modules={modules}
                   formats={formats}
-                  placeholder="Write your post content here... Use the toolbar above to format your text, add images, links, and more."
+                  placeholder="Write post content here"
                 />
               </div>
               {errors.content && <span className="error-message">{errors.content}</span>}
@@ -261,9 +289,9 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
                 name="tags"
                 value={formData.tags}
                 onChange={handleChange}
-                placeholder="javascript, react, web-development (comma separated)"
+                placeholder="news, admissions, results"
               />
-              <small>Separate tags with commas</small>
+              <small>Separate tags with commas.</small>
             </div>
           </form>
         </div>
@@ -302,6 +330,24 @@ const NewPost = ({ onBack, onSave, editingPost }) => {
                 <option value="published">Published</option>
                 <option value="scheduled">Scheduled</option>
               </select>
+            </div>
+
+            <div className="feature-toggle-row">
+              <label htmlFor="isFeatured" className="feature-toggle-label">
+                <input
+                  type="checkbox"
+                  id="isFeatured"
+                  name="isFeatured"
+                  checked={Boolean(formData.isFeatured)}
+                  onChange={handleChange}
+                  disabled={isPinOptionDisabled}
+                />
+                <span>Pin to Web Stories rail</span>
+              </label>
+              <small>
+                Pinned stories appear first in homepage 1-minute cards. Slots left: {remainingPinnedSlots}/{PINNED_STORIES_LIMIT}
+                {isPinOptionDisabled ? ' (unpin one story to continue)' : ''}
+              </small>
             </div>
           </div>
 

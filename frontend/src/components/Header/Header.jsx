@@ -1,8 +1,38 @@
 import { useEffect, useState } from "react";
 import { NAV_ITEMS } from "../../constants/navData";
 import "./Header.css";
+import { API_BASE_URL } from "../../config/api";
 
-const API_BASE = "http://localhost:5000";
+const TICKER_REFRESH_INTERVAL_MS = 30000;
+const HEADER_THEME_STORAGE_KEY = "nexto-header-theme";
+
+function normalizeBreakingItems(items) {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+
+  const urgentPattern = /\b(breaking|urgent|alert|just in|live)\b/i;
+
+  const normalized = items
+    .map((item) => ({
+      id: item?.id,
+      title: String(item?.title || "").trim(),
+      slug: String(item?.slug || "").trim(),
+      excerpt: String(item?.excerpt || "").trim(),
+      tags: Array.isArray(item?.tags) ? item.tags.map((tag) => String(tag || "").trim()) : [],
+      category: String(item?.category || "").trim(),
+    }))
+    .filter((item) => item.title && item.slug);
+
+  const prioritized = normalized.filter((item) => {
+    const searchText = [item.title, item.excerpt, item.category, item.tags.join(" ")].join(" ");
+    return urgentPattern.test(searchText);
+  });
+
+  const source = prioritized.length > 0 ? prioritized : normalized;
+  return source.slice(0, 10);
+}
+
 
 function normalizeNavItems(items) {
   if (!Array.isArray(items)) {
@@ -40,7 +70,7 @@ function toPageSlug(path) {
   return normalized;
 }
 
-function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBackToHome }) {
+function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPost, onOpenPage, onBackToHome }) {
   const [isMenuOpen, setIsMenuOpen] = useState(() =>
     window.matchMedia("(min-width: 841px)").matches
   );
@@ -50,6 +80,14 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
   const [activePage, setActivePage] = useState("/");
   const [navItems, setNavItems] = useState(NAV_ITEMS);
   const [branding, setBranding] = useState({ logoUrl: "/img/logo.png", logoAlt: "NEXTO logo" });
+  const [breakingItems, setBreakingItems] = useState([]);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    try {
+      return window.localStorage.getItem(HEADER_THEME_STORAGE_KEY) === "dark";
+    } catch (_error) {
+      return false;
+    }
+  });
 
   // Handle responsive menu on desktop/mobile switch
   useEffect(() => {
@@ -87,7 +125,7 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
   useEffect(() => {
     async function loadNavigation() {
       try {
-        const response = await fetch(`${API_BASE}/api/navigation`);
+        const response = await fetch(`${API_BASE_URL}/navigation`);
         const contentType = response.headers.get("content-type") || "";
         if (!contentType.includes("application/json")) {
           return;
@@ -117,6 +155,54 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
     loadNavigation();
   }, []);
 
+  // Load top breaking ticker items and keep them updated in near real-time.
+  useEffect(() => {
+    async function loadBreakingNews() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/news?status=published&limit=12`);
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          return;
+        }
+
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          return;
+        }
+
+        setBreakingItems(normalizeBreakingItems(result.data));
+      } catch (_error) {
+        // Keep existing ticker items when API call fails.
+      }
+    }
+
+    loadBreakingNews();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadBreakingNews();
+      }
+    }, TICKER_REFRESH_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(HEADER_THEME_STORAGE_KEY, isDarkMode ? "dark" : "light");
+    } catch (_error) {
+      // Ignore storage write errors.
+    }
+
+    document.body.classList.toggle("theme-dark", isDarkMode);
+
+    return () => {
+      document.body.classList.remove("theme-dark");
+    };
+  }, [isDarkMode]);
+
   function handleSubmenuToggle(label) {
     setExpandedMenu((prev) => (prev === label ? "" : label));
   }
@@ -128,7 +214,16 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
 
     const slug = toPageSlug(path);
 
-    if (onOpenPage && slug) {
+    if (!slug) {
+      if (onBackToHome) {
+        onBackToHome();
+      }
+    } else if (slug.startsWith("news/")) {
+      const postSlug = slug.slice("news/".length).trim();
+      if (postSlug && onOpenPost) {
+        onOpenPost(postSlug);
+      }
+    } else if (onOpenPage) {
       onOpenPage(slug);
     }
 
@@ -147,8 +242,19 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
     }
   }
 
+  function handleBreakingClick(slug, event) {
+    event.preventDefault();
+    if (onOpenPost && slug) {
+      onOpenPost(slug);
+    }
+  }
+
+  function handleThemeToggle() {
+    setIsDarkMode((prev) => !prev);
+  }
+
   return (
-    <header className={`site-header ${isScrolled ? "scrolled" : ""}`}>
+    <header className={`site-header ${isScrolled ? "scrolled" : ""} ${isDarkMode ? "dark-mode" : ""}`}>
       <div className="header-top">
         {/* Menu Toggle Button (Mobile) */}
         <button
@@ -178,7 +284,16 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
             }
           }}
         >
-          <img src={branding.logoUrl} alt={branding.logoAlt} className="brand-logo" />
+          <img
+            src={branding.logoUrl}
+            alt={branding.logoAlt}
+            className="brand-logo"
+            width="85"
+            height="85"
+            decoding="async"
+            loading="eager"
+            fetchPriority="high"
+          />
         </a>
 
         {/* Header Tools (Search & Ask) */}
@@ -218,6 +333,33 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
               <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
               <line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn theme-toggle ${isDarkMode ? "active" : ""}`}
+            onClick={handleThemeToggle}
+            aria-label={isDarkMode ? "Switch to light header" : "Switch to dark header"}
+            aria-pressed={isDarkMode}
+            title={isDarkMode ? "Light header" : "Dark header"}
+          >
+            {isDarkMode ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
+                <line x1="12" y1="2" x2="12" y2="5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="12" y1="19" x2="12" y2="22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="2" y1="12" x2="5" y2="12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="19" y1="12" x2="22" y2="12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="4.9" y1="4.9" x2="7" y2="7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="17" y1="17" x2="19.1" y2="19.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="17" y1="7" x2="19.1" y2="4.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <line x1="4.9" y1="19.1" x2="7" y2="17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 1 0 9.8 9.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
           </button>
 
           {/* Ask Button */}
@@ -298,6 +440,29 @@ function Header({ searchQuery, onSearchChange, onSearchSubmit, onOpenPage, onBac
           ))}
         </ul>
       </nav>
+
+      <div className="breaking-ticker" aria-live="polite" aria-label="Live breaking news updates">
+        <div className="breaking-label">Breaking</div>
+        <div className="breaking-track-wrap">
+          {breakingItems.length > 0 ? (
+            <div className="breaking-track">
+              {[...breakingItems, ...breakingItems].map((item, index) => (
+                <a
+                  key={`${item.id || item.slug}-${index}`}
+                  href={`/news/${item.slug}`}
+                  className="breaking-item"
+                  onClick={(event) => handleBreakingClick(item.slug, event)}
+                >
+                  <span className="breaking-dot" aria-hidden="true" />
+                  <span>{item.title}</span>
+                </a>
+              ))}
+            </div>
+          ) : (
+            <p className="breaking-empty">No breaking updates right now</p>
+          )}
+        </div>
+      </div>
     </header>
   );
 }

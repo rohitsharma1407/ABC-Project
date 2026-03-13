@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adsAPI } from '../services/api';
+import { showErrorToast, showSuccessToast } from '../utils/toast';
 import './AdsManager.css';
 
 const DEFAULT_ADS_SETTINGS = {
@@ -63,7 +64,7 @@ function AdsManager() {
     event.preventDefault();
 
     if (settings.adsenseEnabled && !String(settings.adsenseClientId || '').trim()) {
-      alert('Please enter AdSense Client ID before enabling ads.');
+      showErrorToast('Enter an AdSense Client ID before enabling ads.');
       return;
     }
 
@@ -77,7 +78,7 @@ function AdsManager() {
 
       const response = await adsAPI.updateSettings(payload);
       if (response.success) {
-        alert('Ads settings saved successfully');
+        showSuccessToast('Ads settings saved.');
         setSettings((prev) => ({
           ...prev,
           ...response.data,
@@ -85,7 +86,7 @@ function AdsManager() {
         }));
       }
     } catch (apiError) {
-      alert(apiError.message || 'Unable to save ads settings');
+      showErrorToast(apiError.message || 'Could not save ads settings.');
     } finally {
       setSaving(false);
     }

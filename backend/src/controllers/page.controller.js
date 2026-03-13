@@ -1,5 +1,9 @@
 import PageModel from "../models/page.model.js";
 
+function setPublicCache(res, seconds = 60) {
+  res.set("Cache-Control", `public, max-age=${seconds}, stale-while-revalidate=300`);
+}
+
 // Helper function to generate slug from title
 function createSlug(title) {
   return title
@@ -19,7 +23,7 @@ async function getNextPageId() {
 // List all pages with filters
 export async function listPages(req, res) {
   try {
-    const { status, category, search, limit, pageType } = req.query;
+    const { status, category, search, limit, pageType, sort } = req.query;
     const query = {};
 
     if (status) query.status = status;
@@ -35,11 +39,20 @@ export async function listPages(req, res) {
     }
 
     const parsedLimit = limit ? Number.parseInt(limit, 10) : 50;
+    const sortMode = String(sort || "latest").toLowerCase();
+    const sortQuery =
+      sortMode === 'popular'
+        ? { hubClickCount: -1, viewCount: -1, updatedAt: -1, createdAt: -1 }
+        : { createdAt: -1 };
     
     const items = await PageModel.find(query)
       .limit(parsedLimit)
-      .sort({ createdAt: -1 })
+      .sort(sortQuery)
       .lean();
+
+    if (status === 'published' && !search) {
+      setPublicCache(res, 60);
+    }
 
     return res.json({ success: true, data: items });
   } catch (error) {
@@ -81,9 +94,59 @@ export async function getPageBySlug(req, res) {
       return res.status(404).json({ success: false, message: 'Page not found' });
     }
 
+    setPublicCache(res, 120);
+
     return res.json({ success: true, data: page });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || 'Failed to load page' });
+  }
+}
+
+export async function trackPageView(req, res) {
+  try {
+    const slug = String(req.params.slug || '').trim();
+
+    if (!slug) {
+      return res.status(400).json({ success: false, message: 'Slug is required' });
+    }
+
+    const page = await PageModel.findOneAndUpdate(
+      { slug, status: 'published' },
+      { $inc: { viewCount: 1 } },
+      { new: true, lean: true, projection: { slug: 1, viewCount: 1 } },
+    );
+
+    if (!page) {
+      return res.status(404).json({ success: false, message: 'Page not found' });
+    }
+
+    return res.json({ success: true, data: page });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || 'Failed to track page view' });
+  }
+}
+
+export async function trackHubClick(req, res) {
+  try {
+    const slug = String(req.params.slug || '').trim();
+
+    if (!slug) {
+      return res.status(400).json({ success: false, message: 'Slug is required' });
+    }
+
+    const page = await PageModel.findOneAndUpdate(
+      { slug, status: 'published' },
+      { $inc: { hubClickCount: 1 } },
+      { new: true, lean: true, projection: { slug: 1, hubClickCount: 1 } },
+    );
+
+    if (!page) {
+      return res.status(404).json({ success: false, message: 'Page not found' });
+    }
+
+    return res.json({ success: true, data: page });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || 'Failed to track hub click' });
   }
 }
 
@@ -105,6 +168,9 @@ export async function createPage(req, res) {
       seoTitle = '',
       seoDescription = '',
       seoKeywords = '',
+      viewCount = 0,
+      hubClickCount = 0,
+      landingConfig = null,
       publishedAt = null,
     } = req.body;
 
@@ -146,6 +212,9 @@ export async function createPage(req, res) {
       seoTitle: seoTitle.trim(),
       seoDescription: seoDescription.trim(),
       seoKeywords: seoKeywords.trim(),
+      viewCount: Number.isFinite(viewCount) ? Math.max(0, Number(viewCount)) : 0,
+      hubClickCount: Number.isFinite(hubClickCount) ? Math.max(0, Number(hubClickCount)) : 0,
+      landingConfig,
       publishedAt: status === 'published' ? (publishedAt || new Date()) : publishedAt,
     });
 
@@ -182,6 +251,9 @@ export async function updatePage(req, res) {
       seoTitle = '',
       seoDescription = '',
       seoKeywords = '',
+      viewCount,
+      hubClickCount,
+      landingConfig,
       publishedAt,
     } = req.body;
 
@@ -204,6 +276,9 @@ export async function updatePage(req, res) {
     if (seoTitle !== undefined) page.seoTitle = seoTitle.trim();
     if (seoDescription !== undefined) page.seoDescription = seoDescription.trim();
     if (seoKeywords !== undefined) page.seoKeywords = seoKeywords.trim();
+    if (viewCount !== undefined && Number.isFinite(Number(viewCount))) page.viewCount = Math.max(0, Number(viewCount));
+    if (hubClickCount !== undefined && Number.isFinite(Number(hubClickCount))) page.hubClickCount = Math.max(0, Number(hubClickCount));
+    if (landingConfig !== undefined) page.landingConfig = landingConfig;
     
     // Update published date if status changed to published
     if (status === 'published' && !page.publishedAt) {
